@@ -680,6 +680,37 @@ describe('legion abilities', () => {
   });
 });
 
+describe('ascended fighters (second upgrade stage)', () => {
+  it('follow their final upgrade, cost what was put in and grow by STAT_GROWTH', async () => {
+    const { LEGION_DATA: d } = await import('../data/legion.ts');
+    const { ASCENSIONS, STAT_GROWTH } = await import('../data/ascended.ts');
+    for (const a of ASCENSIONS) {
+      const from = d.units[a.from]!;
+      const up = d.units[a.id]!;
+      expect(from.upgradesTo).toContain(a.id);
+      expect([up.tier, up.upgradesTo, up.morph]).toEqual([undefined, undefined, undefined]);
+      expect(up.hp / from.hp).toBeCloseTo(1 + STAT_GROWTH, 1);
+      expect(up.food).toBe((from.food ?? 0) + 1);
+    }
+    // Not in any roster or morph pool: only reachable by upgrading.
+    const buildable = new Set(Object.values(d.builders).flatMap((b) => b.fighters));
+    for (const a of ASCENSIONS) expect(buildable.has(a.id)).toBe(false);
+  });
+
+  it('upgrade cogling -> gearknight -> cog templar in a game', async () => {
+    const { LEGION_DATA: d } = await import('../data/legion.ts');
+    const g = new Game({ seed: 1, data: d, players: [{ id: 'a', name: 'A', team: 0, builder: 'clockwork' }, { id: 'b', name: 'B', team: 1, builder: 'grove' }] });
+    const p = g.players[0]!;
+    p.gold = 1000;
+    p.foodCap = 50;
+    expect(g.apply({ type: 'build', player: 0, unit: 'cogling', col: 0, row: 0 }).ok).toBe(true);
+    const u = fightersOf(g, 0)[0]!;
+    expect(g.apply({ type: 'upgrade', player: 0, unitId: u.id, to: 'gearknight' }).ok).toBe(true);
+    expect(g.apply({ type: 'upgrade', player: 0, unitId: u.id, to: 'cog-templar' }).ok).toBe(true);
+    expect([u.def, u.invested, p.gold]).toEqual(['cog-templar', 25 + 125 + 150, 1000 - 300]);
+  });
+});
+
 describe('summons', () => {
   function withSummoner(summon: Partial<Extract<AbilityDef, { kind: 'summon' }>> = {}) {
     const data = testData();
