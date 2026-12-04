@@ -3,7 +3,7 @@ import { ARENA, CELL, LANE, cellCenter, isValidCell } from './geometry.ts';
 import { Rng } from './rng.ts';
 import { MELEE_RANGE, type GameData, type KingStat, type Phase, type TeamId, type UnitDef, type UnitKind } from './types.ts';
 import type { GameView } from './view.ts';
-import { STATUS, type AbilityDef, type AuraStat, type Buff, type BuffKind, type EffectKind } from './abilities.ts';
+import { NO_AURA, STATUS, sumAuras, type AbilityDef, type AuraTotals, type Buff, type BuffKind, type EffectKind } from './abilities.ts';
 
 export const TICK_MS = 50;
 /** Ranged shots fly this many world units per second; damage lands on impact. */
@@ -176,7 +176,6 @@ export type GameEvent =
 export type CommandResult = { ok: true } | { ok: false; error: string };
 
 const NO_MODS: UnitMods = { hp: 0, damage: 0, regen: 0, armor: 0, attackSpeed: 0 };
-const NO_AURA: Record<AuraStat, number> = { damage: 0, armor: 0, attackSpeed: 0, regen: 0 };
 /** Poison deals its damage in steps of this length. */
 /** Bosses keep stuns and slows only this long (the original: "reduced greatly on bosses"). */
 const BOSS_CC_FACTOR = 0.25;
@@ -227,7 +226,7 @@ export class Game implements GameView {
   private finaleGapS = 0;
   private nextFinaleBatchMs = 0;
   /** Aura bonuses per unit, recomputed every fight tick. */
-  private readonly auras = new Map<number, Record<AuraStat, number>>();
+  private readonly auras = new Map<number, AuraTotals>();
   private shots: Shot[] = [];
   /** Campaign node settings; null in the classic modes. */
   readonly campaign: CampaignConfig | null;
@@ -948,27 +947,14 @@ export class Game implements GameView {
     return u.granted.length ? [...(own ?? []), ...u.granted] : (own ?? []);
   }
 
-  private aura(u: UnitState): Record<AuraStat, number> {
+  private aura(u: UnitState): Readonly<AuraTotals> {
     return this.auras.get(u.id) ?? NO_AURA;
   }
 
   /** Sums every aura onto the units around its carrier (allies, or enemies for debuff auras). */
   private computeAuras(): void {
-    this.auras.clear();
     const all = [...this.units.values()];
-    for (const c of all) {
-      if (c.dead) continue;
-      for (const a of this.abilitiesOf(c)) {
-        if (a.kind !== 'aura') continue;
-        for (const o of all) {
-          if (o.dead || o.area !== c.area || (a.enemies ? o.team === c.team : o.team !== c.team)) continue;
-          if (Math.hypot(o.x - c.x, o.y - c.y) > a.radius) continue;
-          const m = this.auras.get(o.id) ?? { ...NO_AURA };
-          m[a.stat] += a.enemies ? -a.amount : a.amount;
-          this.auras.set(o.id, m);
-        }
-      }
-    }
+    sumAuras(all, all, (u) => this.abilitiesOf(u), this.auras);
   }
 
   private effectiveArmor(u: UnitState): number {

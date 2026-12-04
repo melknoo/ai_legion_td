@@ -1,5 +1,48 @@
 /** Stats an aura can change for every unit around its carrier. */
 export type AuraStat = 'damage' | 'armor' | 'attackSpeed' | 'regen';
+export const AURA_STATS: readonly AuraStat[] = ['damage', 'armor', 'attackSpeed', 'regen'];
+
+/** What all auras around a unit add up to, per stat (negative: an enemy debuff aura). */
+export type AuraTotals = Record<AuraStat, number>;
+export const NO_AURA: Readonly<AuraTotals> = Object.freeze({ damage: 0, armor: 0, attackSpeed: 0, regen: 0 });
+
+/** The parts of a unit the aura rule looks at (the sim's units and the client's mirror both fit). */
+export interface AuraUnit {
+  readonly id: number;
+  readonly dead: boolean;
+  readonly area: number;
+  readonly team: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Sums every aura of `carriers` onto the `targets` around them: allies in reach, or enemies for
+ * debuff auras, in the same area. Everything stacks additively. The sim runs this every fight
+ * tick; the client runs the same rule to mark buffed units and list their bonuses.
+ */
+export function sumAuras<U extends AuraUnit>(
+  carriers: readonly U[],
+  targets: readonly U[],
+  abilitiesOf: (u: U) => readonly AbilityDef[],
+  out = new Map<number, AuraTotals>(),
+): Map<number, AuraTotals> {
+  out.clear();
+  for (const c of carriers) {
+    if (c.dead) continue;
+    for (const a of abilitiesOf(c)) {
+      if (a.kind !== 'aura') continue;
+      for (const o of targets) {
+        if (o.dead || o.area !== c.area || (a.enemies ? o.team === c.team : o.team !== c.team)) continue;
+        if (Math.hypot(o.x - c.x, o.y - c.y) > a.radius) continue;
+        const m = out.get(o.id) ?? { ...NO_AURA };
+        m[a.stat] += a.enemies ? -a.amount : a.amount;
+        out.set(o.id, m);
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * Data-driven ability building blocks. Units list one or more; the simulation applies

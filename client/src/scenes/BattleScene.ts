@@ -11,7 +11,7 @@ import {
   finishBattle,
   nodeBattle,
   type AttackType,
-  type AuraStat,
+  type AuraTotals,
   type GameData,
   type GameEvent,
   type KingStat,
@@ -24,6 +24,7 @@ import { DIR, KING_SPRITES, UNIT_SPRITES, spriteKey, type FxKey, type SoundKey }
 import { CANVAS_W, FIELD_H, FIELD_TOP, FIELD_ZOOM as HUD_FIELD_ZOOM, SCALE, SHOWCASE, UI_ZOOM, VIEW_W } from '../layout.ts';
 import { SHOWCASE_FIELD, showcaseParams, type ShowcaseScene } from '../showcase/ShowcaseScene.ts';
 import { ellipseTexture } from '../render/ellipse.ts';
+import { AURA_GLOW, DEBUFF_GLOW, activeAuras, auraTotals, carriedAura } from '../render/auras.ts';
 import { FieldMap, LANE_PX, MAP_GAP, type MapSlot } from '../render/fieldMap.ts';
 import { FX_SOUND, SHOT_SOUND, sfx } from '../audio/sfx.ts';
 import { clearRejoin } from '../net/rejoin.ts';
@@ -42,7 +43,6 @@ import { ME_COLOR, seatColor } from '../ui/playerColors.ts';
 import { FONT } from './BootScene.ts';
 import type { UiLink, UiScene } from './UiScene.ts';
 
-const AURA_GLOW: Record<AuraStat, number> = { damage: 0xff6040, armor: 0x60a0ff, attackSpeed: 0xffe060, regen: 0x60ff90 };
 /** Canvas pixels per field pixel; showcase clips zoom in closer. */
 const FIELD_ZOOM = SHOWCASE ? SHOWCASE_FIELD.zoom : HUD_FIELD_ZOOM;
 /** Visible battlefield size in field pixels at the camera zoom. */
@@ -170,6 +170,8 @@ export class BattleScene extends Phaser.Scene {
   private selRing!: Phaser.GameObjects.Ellipse;
   /** HP bars of all units, redrawn each frame in one object (one per unit would cost a draw call each). */
   private hpBars!: Phaser.GameObjects.Graphics;
+  /** Aura totals on the units on screen, recomputed every frame for the buff pips. */
+  private readonly auraMap = new Map<number, AuraTotals>();
   private trails!: SwingTrails;
   private selArrow!: Phaser.GameObjects.Triangle;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -833,6 +835,10 @@ export class BattleScene extends Phaser.Scene {
       const u = game.units.get(id);
       if (!u || u.def !== view.def) this.destroyView(id, view);
     }
+    // Who stands in which aura, with the sim's rule (areas off screen draw nothing).
+    const onScreen: UnitState[] = [];
+    for (const u of game.units.values()) if (this.shown.has(u.area)) onScreen.push(u);
+    auraTotals(game, onScreen, this.auraMap);
     for (const u of game.units.values()) {
       const view = this.views.get(u.id) ?? this.createView(u);
       const visible = this.shown.has(u.area);
@@ -841,6 +847,8 @@ export class BattleScene extends Phaser.Scene {
       view.ring?.setVisible(visible && !u.dead);
       view.ownerRing?.setVisible(visible && !u.dead);
       if (!visible) continue;
+      // Kings learn their auras mid-game: their ring appears then.
+      if (!view.ring && u.kind === 'king' && !u.dead) view.ring = this.auraRing(u, view.scale);
       const pos = this.session.interpolated(u.id)!;
       const s = this.toField(u.area, pos.x, pos.y);
       // Jumps (back to the grid after a wave, warps) are no walking: they keep the facing and speed.
@@ -933,20 +941,24 @@ export class BattleScene extends Phaser.Scene {
     const owned = u.kind === 'fighter' || u.kind === 'merc';
     const color = seatColor(this.session.game, u.owner, this.me);
     const ownerRing = owned ? this.add.image(0, 0, ellipseTexture(this, 14 * scale, 5 * scale, 0.3, 0.9)).setTint(color) : undefined;
-    // Aura carriers get a pulsing ring at their feet in the colour of what the aura does.
-    const aura = this.session.game.def(u).abilities?.find((a) => a.kind === 'aura');
-    let ring: Phaser.GameObjects.Image | undefined;
-    if (aura?.kind === 'aura') {
-      ring = this.add
-        .image(0, 0, ellipseTexture(this, 26 * scale, 9 * scale, 0.45))
-        .setTint(aura.enemies ? 0xb050ff : AURA_GLOW[aura.stat])
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({ targets: ring, alpha: 0.12, scaleX: 1.25, scaleY: 1.25, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    }
+    const ring = this.auraRing(u, scale);
     // Fighters face the incoming creeps (left), attackers face the king (right).
     const view = { sprite, shadow, ring, ownerRing, def: u.def, lastX: this.toField(u.area, u.x, u.y).x, speed: 0, attackUntil: 0, facingRight: u.kind !== 'fighter', faceDown: u.kind === 'fighter', fought: false, flashUntil: 0, scale, recoil: { lunge: 0, squash: 1, hop: 0 } };
     this.views.set(u.id, view);
     return view;
+  }
+
+  /** Aura carriers get a pulsing ring at their feet in the colour of what the aura does. */
+  private auraRing(u: UnitState, scale: number): Phaser.GameObjects.Image | undefined {
+    const aura = carriedAura(this.session.game, u);
+    if (!aura) return undefined;
+    const king = u.kind === 'king';
+    const ring = this.add
+      .image(0, 0, ellipseTexture(this, king ? 44 : 26 * scale, king ? 14 : 9 * scale, 0.45))
+      .setTint(aura.enemies ? DEBUFF_GLOW : AURA_GLOW[aura.stat])
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: ring, alpha: 0.12, scaleX: 1.25, scaleY: 1.25, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    return ring;
   }
 
   /** Fighters step in front of the crowd while they strike, so a swarmed tank's attacks stay visible. */
@@ -996,14 +1008,29 @@ export class BattleScene extends Phaser.Scene {
 
   private drawHpBar(u: UnitState, view: UnitView, x: number, y: number): void {
     const g = this.hpBars;
+    if (u.dead || u.kind === 'king') return;
     // Creeps and sends always show their HP; own fighters only once hurt.
     const attacker = u.kind === 'creep' || u.kind === 'merc';
-    if (u.dead || u.kind === 'king' || (!attacker && u.hp >= u.maxHp)) return;
+    const bar = attacker || u.hp < u.maxHp;
     const w = Math.round(12 * view.scale);
     const top = Math.round(y) - Math.round(16 * view.scale) - 3;
-    g.fillStyle(0x000000, 0.8).fillRect(Math.round(x) - w / 2 - 1, top - 1, w + 2, 3);
-    const ratio = Math.max(0, u.hp / u.maxHp);
-    g.fillStyle(ratio > 0.5 ? 0x60e060 : ratio > 0.25 ? 0xe0c040 : 0xe04040, 1).fillRect(Math.round(x) - w / 2, top, Math.ceil(w * ratio), 1);
+    const left = Math.round(x) - w / 2;
+    if (bar) {
+      g.fillStyle(0x000000, 0.8).fillRect(left - 1, top - 1, w + 2, 3);
+      const ratio = Math.max(0, u.hp / u.maxHp);
+      g.fillStyle(ratio > 0.5 ? 0x60e060 : ratio > 0.25 ? 0xe0c040 : 0xe04040, 1).fillRect(left, top, Math.ceil(w * ratio), 1);
+    }
+    // One small pip per stat an aura changes on this unit, in the aura's colour (purple: an enemy
+    // debuff aura): above the bar, or where the bar would be.
+    const pips = activeAuras(this.auraMap.get(u.id));
+    if (!pips.length) return;
+    const py = bar ? top - 4 : top - 1;
+    let px = Math.round(x) - (pips.length * 3 - 1) / 2;
+    for (const p of pips) {
+      g.fillStyle(0x000000, 0.7).fillRect(px - 0.5, py - 0.5, 3, 3);
+      g.fillStyle(p.color, 1).fillRect(px, py, 2, 2);
+      px += 3;
+    }
   }
 
   // ---- events & effects ---------------------------------------------------------

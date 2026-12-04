@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
-import { MELEE_RANGE, describeAbility, rerollCost, type GameView, type KingStat, type TeamId, type UnitDef, type UnitState } from '@legion/shared';
+import { MELEE_RANGE, describeAbility, rerollCost, type AuraStat, type GameView, type KingStat, type TeamId, type UnitDef, type UnitState } from '@legion/shared';
 import { DIR, UNIT_SPRITES, builderPortrait, spriteKey } from '../assets/manifest.ts';
 import { HUD_H, HUD_Y } from '../layout.ts';
+import { activeAuras, auraOn } from '../render/auras.ts';
 import { FONT } from '../scenes/BootScene.ts';
 import { ff6Window, panelTexture } from './ff6Window.ts';
 import { RichLine, richText, type Segment } from './RichLine.ts';
@@ -89,6 +90,8 @@ export const HUD_GFX_DEPTH = 100;
 const QUEUE_GROUPS = 10;
 /** Lines the info panel body can hold. */
 const BODY_LINES = 4;
+/** Aura stats in the info panel's bonus row. */
+const AURA_SHORT: Record<AuraStat, string> = { damage: 'DMG', armor: 'ARM', attackSpeed: 'SPD', regen: 'REG' };
 /** Action buttons under a selected fighter: its upgrade choices, then Sell. */
 const ACTION_SLOTS = 5;
 /** King HP bars in the top bar; the next-wave button sits right of them. */
@@ -587,7 +590,9 @@ export class Hud {
     this.infoName.setText(d.name.toUpperCase());
     this.infoSub.set(richText(sub, 0xc0c8f0));
     this.setStats(d, live);
-    this.matchup.set(this.compare(d, role));
+    // A live unit inside auras lists what they add up to instead of the matchup.
+    const buffs = live && !live.dead ? activeAuras(auraOn(this.game, live)) : [];
+    this.matchup.set(buffs.length ? this.auraRow(buffs) : this.compare(d, role));
     const abilities = [...(d.abilities ?? []), ...(live?.granted ?? [])].map(describeAbility);
     const lines = [...abilities, ...body.split('\n')].filter(Boolean);
     this.setBody(INFO.x + 4, HUD_Y + 52, lines.slice(0, 2));
@@ -621,6 +626,19 @@ export class Hud {
       return [{ text: 'WEAK:', color: 0xc0c8f0 }, ...weak.map(({ t }) => ({ text: ATTACK_INFO[t].name, color: ATTACK_INFO[t].color, gap: 6 }))];
     }
     return [];
+  }
+
+  /** "AURA SPD+15% ARM+2", each bonus in its aura's colour (purple when an enemy aura takes it away). */
+  private auraRow(buffs: { stat: AuraStat; amount: number; color: number }[]): Segment[] {
+    const row: Segment[] = [{ text: 'AURA', color: 0xc0c8f0, gap: 6 }];
+    for (const b of buffs) {
+      const sign = b.amount > 0 ? '+' : '-';
+      const value = b.stat === 'damage' || b.stat === 'attackSpeed' ? pct(Math.abs(b.amount)) : String(Math.round(Math.abs(b.amount) * 10) / 10);
+      const next: Segment = { text: `${AURA_SHORT[b.stat]}${sign}${value}`, color: b.color, gap: 6 };
+      if (segmentsWidth([...row, next]) > INFO.w - 8) break;
+      row.push(next);
+    }
+    return row;
   }
 
   private showText(icon: string, name: string, sub: string, body: string): void {
