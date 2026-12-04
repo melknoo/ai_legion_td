@@ -1,5 +1,25 @@
 import Phaser from 'phaser';
-import { CELL, LANE, LEGION_DATA, MELEE_RANGE, MODE_IDS, STATUS, type AttackType, type ModeId, type AuraStat, type GameEvent, type KingStat, type TeamId, type UnitState } from '@legion/shared';
+import {
+  AFFIXES,
+  CELL,
+  LANE,
+  LEGION_DATA,
+  MELEE_RANGE,
+  MODE_IDS,
+  RELICS,
+  STATUS,
+  finishBattle,
+  nodeBattle,
+  type AttackType,
+  type AuraStat,
+  type GameData,
+  type GameEvent,
+  type KingStat,
+  type ModeId,
+  type RunState,
+  type TeamId,
+  type UnitState,
+} from '@legion/shared';
 import { DIR, KING_SPRITES, UNIT_SPRITES, spriteKey, type FxKey, type SoundKey } from '../assets/manifest.ts';
 import { CANVAS_W, FIELD_H, FIELD_TOP, FIELD_ZOOM as HUD_FIELD_ZOOM, SCALE, SHOWCASE, UI_ZOOM, VIEW_W } from '../layout.ts';
 import { SHOWCASE_FIELD, showcaseParams, type ShowcaseScene } from '../showcase/ShowcaseScene.ts';
@@ -7,10 +27,11 @@ import { ellipseTexture } from '../render/ellipse.ts';
 import { FieldMap, LANE_PX, MAP_GAP, type MapSlot } from '../render/fieldMap.ts';
 import { FX_SOUND, SHOT_SOUND, sfx } from '../audio/sfx.ts';
 import { clearRejoin } from '../net/rejoin.ts';
+import { saveRun } from '../campaign/save.ts';
 import { attackStyle } from '../render/attackStyle.ts';
 import { settings } from '../settings.ts';
 import { SwingTrails, bodyMotion, projectile, weaponFor, weaponSwing, type Recoil } from '../render/combat.ts';
-import { LocalSession, type SoloConfig } from '../session/LocalSession.ts';
+import { LocalSession, MAX_CATCHUP_MS, type SoloConfig } from '../session/LocalSession.ts';
 import type { NetSession } from '../session/NetSession.ts';
 import type { Session } from '../session/Session.ts';
 import { SoloReport } from '../soloReport.ts';
@@ -92,6 +113,14 @@ export class BattleScene extends Phaser.Scene {
   private session!: Session;
   /** Solo setup, kept for "play again"; null online. */
   private solo: SoloConfig | null = null;
+  /** Campaign run whose node this game is (null outside the campaign). */
+  private campaign: RunState | null = null;
+  /** Solo games: the pause menu is open and the sim stands still. */
+  private paused = false;
+  /** Real time the local sim was last advanced to (it follows the clock, not Phaser's smoothed frame delta). */
+  private lastRealMs = 0;
+  /** While the tab is hidden the browser stops drawing frames: this timer keeps a local game running. */
+  private hiddenTimer: number | null = null;
   /** Tells the server's stats page about this solo game; null online. */
   private soloReport: SoloReport | null = null;
   /** Index of the local player in the game. */
@@ -142,10 +171,11 @@ export class BattleScene extends Phaser.Scene {
     super('battle');
   }
 
-  /** Online games hand in their session; solo games their setup (or take it from the URL). */
-  init(data?: { session?: Session; solo?: SoloConfig }): void {
-    this.solo = data?.solo ?? (data?.session ? null : soloFromUrl());
-    this.session = data?.session ?? this.localSession(this.solo!);
+  /** Online games hand in their session; solo games their setup (or take it from the URL); campaign nodes their run. */
+  init(data?: { session?: Session; solo?: SoloConfig; campaign?: RunState }): void {
+    this.campaign = data?.campaign ?? null;
+    this.solo = this.campaign ? null : (data?.solo ?? (data?.session ? null : soloFromUrl()));
+    this.session = data?.session ?? (this.campaign ? this.campaignSession(this.campaign) : this.localSession(this.solo!));
     this.me = this.session.localPlayer;
     this.session.onError = (message) => this.ui.floatText(message.toUpperCase(), 0xff6060);
     this.session.onConnection = (status) => {
@@ -157,13 +187,13 @@ export class BattleScene extends Phaser.Scene {
     this.views.clear();
     this.selectedBuild = null;
     this.selectedUnit = null;
+    this.paused = false;
+    this.lastRealMs = performance.now();
+    this.hiddenTimer = null;
   }
 
   private localSession(config: SoloConfig): Session {
-    // Dev aid: `?fast` shortens build phases for quick playtests.
-    const data = new URLSearchParams(location.search).has('fast')
-      ? { ...LEGION_DATA, rules: { ...LEGION_DATA.rules, firstBuildMs: 8000, buildBaseMs: 8000, buildPerWaveMs: 0, arenaBuildMs: 8000 } }
-      : LEGION_DATA;
+    const data = devData(LEGION_DATA);
     // Dev aid: `?auto` lets a bot play the own seat in a normal game (HUD screenshots, promo clips);
     // `seed`/`wave` work as in showcase clips.
     if (!SHOWCASE && !new URLSearchParams(location.search).has('auto')) return new LocalSession(data, config);
@@ -171,6 +201,39 @@ export class BattleScene extends Phaser.Scene {
     const session = new LocalSession(data, config, { seed, autopilot: true });
     if (wave > 1) session.skipToWave(wave);
     return session;
+  }
+
+  /** The run's current combat node: one player against its waves, starting from the run's army. */
+  private campaignSession(run: RunState): Session {
+    const battle = nodeBattle(run, LEGION_DATA);
+    if (!battle) throw new Error('campaign run is not in a battle');
+    const autopilot = new URLSearchParams(location.search).has('auto');
+    return new LocalSession(devData(battle.data), { builder: run.builder, teamSize: 1, mode: 'ap' }, { seed: battle.seed, campaign: battle.campaign, autopilot });
+  }
+
+  /** Campaign elite: its affix, for the intro card (the map shows it only before the fight). */
+  private eliteNotice(): [string, string] | undefined {
+    const id = this.campaign && nodeBattle(this.campaign, LEGION_DATA)?.node.affix;
+    if (!id || !Object.hasOwn(AFFIXES, id)) return undefined;
+    const affix = AFFIXES[id]!;
+    return [`ELITE WAVES: ${affix.name.toUpperCase()}`, affix.text];
+  }
+
+  /** Campaign node over: the run moves on (saved at once, so a reload can't replay the node), then the banner. */
+  private endNode(winner: TeamId | null): void {
+    const run = this.campaign!;
+    const game = this.session.game;
+    const me = game.players[this.me]!;
+    const won = winner === me.team;
+    const node = nodeBattle(run, LEGION_DATA)?.node;
+    this.campaign = finishBattle(run, LEGION_DATA, { won, state: won ? (this.session as LocalSession).game.campaignState() : undefined, leaks: me.leaks });
+    saveRun(this.campaign);
+    sfx(this, won ? 'win' : 'lose');
+    const title = !won ? 'DEFEAT...' : this.campaign.status === 'won' ? 'ACT CLEARED!' : node?.kind === 'elite' ? 'ELITE DEFEATED!' : 'BATTLE WON!';
+    const reason = won ? `${me.leaks ? `${me.leaks} LEAKS` : 'NO LEAKS'}` : `YOUR KING FELL IN WAVE ${game.wave}`;
+    const keys = TOUCH ? [] : ['', 'ENTER: CONTINUE'];
+    const bottom = this.ui.showBanner([title, reason, ...keys], 0);
+    this.ui.showChoices(bottom + 4, [{ label: 'CONTINUE', action: () => this.toMenu() }]);
   }
 
   create(): void {
@@ -218,11 +281,14 @@ export class BattleScene extends Phaser.Scene {
       actions: {
         pickSlot: (i) => this.slotKey(i),
         pickMode: (mode) => this.pickMode(mode),
+        startWave: () => this.startWave(),
         toggleTypeChart: () => this.ui.toggleTypeChart(),
         upgrade: (to) => this.upgradeSelected(to),
         sell: () => this.sellSelected(),
       },
       chat: this.session.chat,
+      pause: this.canPause ? () => this.togglePause() : undefined,
+      notice: this.eliteNotice(),
       state: () => ({
         selectedBuild: this.selectedBuild,
         selectedUnit: this.selectedUnit,
@@ -245,6 +311,74 @@ export class BattleScene extends Phaser.Scene {
     this.soloReport = this.solo && !SHOWCASE ? new SoloReport(this.session.game, this.solo) : null;
     // Menu or play again before the end: the game was left.
     this.events.once('shutdown', () => this.soloReport?.end(null, true));
+    // Local games keep running while the window is in the background (online games run on the server).
+    if (!this.session.online && !SHOWCASE) {
+      document.addEventListener('visibilitychange', this.onVisibility);
+      this.events.once('shutdown', () => {
+        document.removeEventListener('visibilitychange', this.onVisibility);
+        this.stopHiddenTimer();
+      });
+    }
+  }
+
+  // ---- pause and background ---------------------------------------------------
+
+  /** Solo and campaign games can pause; online games and showcase clips can't. */
+  private get canPause(): boolean {
+    return !this.session.online && !SHOWCASE;
+  }
+
+  private togglePause(): void {
+    if (!this.canPause || (!this.paused && this.session.game.phase === 'over')) return;
+    sfx(this, 'click');
+    if (this.paused) return this.resume();
+    this.paused = true;
+    this.selectedBuild = null;
+    const leave = this.campaign ? { label: 'BACK TO MAP', action: () => this.toMenu() } : { label: 'QUIT TO MENU', action: () => this.toMenu() };
+    // Campaign: what the run's relics do, next to the menu.
+    const relics = (this.campaign?.relics ?? []).flatMap((id) => (Object.hasOwn(RELICS, id) ? [RELICS[id]!.text] : []));
+    this.ui.showPause(
+      [
+        { label: 'RESUME', action: () => this.togglePause() },
+        { label: 'OPTIONS', action: () => this.ui.toggleOptions() },
+        { label: 'HOW TO PLAY', action: () => this.ui.openHelp() },
+        leave,
+      ],
+      relics.length ? { title: 'YOUR RELICS', lines: relics } : undefined,
+    );
+  }
+
+  private resume(): void {
+    this.paused = false;
+    this.lastRealMs = performance.now();
+    this.ui.hidePause();
+  }
+
+  /** Real milliseconds since the sim was last advanced (0 while paused). */
+  private realElapsed(): number {
+    const now = performance.now();
+    const elapsed = Math.min(now - this.lastRealMs, MAX_CATCHUP_MS);
+    this.lastRealMs = now;
+    return this.paused ? 0 : Math.max(0, elapsed);
+  }
+
+  private readonly onVisibility = (): void => {
+    if (!document.hidden) return this.stopHiddenTimer();
+    // Hidden tabs get at most one timer call per second (far fewer after a while): each call catches up.
+    this.hiddenTimer ??= window.setInterval(() => this.tickHidden(), 1000);
+  };
+
+  private stopHiddenTimer(): void {
+    if (this.hiddenTimer !== null) window.clearInterval(this.hiddenTimer);
+    this.hiddenTimer = null;
+  }
+
+  /** Background step: only phase changes and the game end matter, nobody sees hits and effects. */
+  private tickHidden(): void {
+    if (this.session.game.phase === 'over') return;
+    for (const ev of this.session.update(this.realElapsed())) {
+      if (ev.type === 'phase' || ev.type === 'gameOver' || ev.type === 'arenaEnd') this.handleEvent(ev);
+    }
   }
 
   override update(_time: number, delta: number): void {
@@ -253,7 +387,10 @@ export class BattleScene extends Phaser.Scene {
     const holdClip = () => SHOWCASE && this.session.game.phase !== 'fight' && (this.scene.get('showcase') as ShowcaseScene).recording;
     // Showcase clips hurry through the build phases, which make dull footage.
     const speed = SHOWCASE && this.session.game.phase === 'build' ? SHOWCASE_FIELD.buildSpeed : 1;
-    const events = holdClip() ? [] : this.session.update(delta * speed);
+    // Local games follow real time, so throttled frames (window in the background) don't slow the sim;
+    // showcase clips step by frame delta, online games play back the server's state.
+    const step = SHOWCASE || this.session.online ? delta * speed : this.realElapsed();
+    const events = holdClip() || this.paused ? [] : this.session.update(step);
     for (const ev of events) this.handleEvent(ev);
     if (!holdClip()) this.updateCamera(delta / 1000);
     this.updateShown();
@@ -384,7 +521,9 @@ export class BattleScene extends Phaser.Scene {
   private setupInput(): void {
     const kb = this.input.keyboard!;
     // Hotkeys stay quiet while a chat line is typed.
-    const key = (event: string, fn: (e: KeyboardEvent) => void) => onKey(kb, event, (e) => !this.ui.keysCaptured && fn(e));
+    const key = (event: string, fn: (e: KeyboardEvent) => void) => onKey(kb, event, (e) => !this.ui.keysCaptured && !this.paused && fn(e));
+    // These also work in the pause menu.
+    const anyKey = (event: string, fn: (e: KeyboardEvent) => void) => onKey(kb, event, (e) => !this.ui.keysCaptured && fn(e));
     this.cursors = kb.createCursorKeys();
     // Command card: QWER / ASDF / YXCV as labelled on a German keyboard; Z also works for QWERTY.
     const slot = (i: number) => () => this.session.game.phase !== 'over' && this.slotKey(i);
@@ -392,10 +531,11 @@ export class BattleScene extends Phaser.Scene {
     key('keydown-Z', slot(SLOT_KEYS.indexOf('Y')));
     key('keydown-N', () => this.nextSendPage());
     key('keydown-ONE', () => this.pickMode('build'));
-    key('keydown-TWO', () => this.pickMode('send'));
+    key('keydown-TWO', () => (this.session.game.pve ? this.startWave() : this.pickMode('send')));
     key('keydown-THREE', () => this.pickMode('king'));
     key('keydown-T', () => this.ui.toggleTypeChart());
-    key('keydown-O', () => this.ui.toggleOptions());
+    anyKey('keydown-O', () => this.ui.toggleOptions());
+    anyKey('keydown-P', () => this.togglePause());
     key('keydown-I', () => this.ui.toggleWavePreview());
     key('keydown-TAB', (e: KeyboardEvent) => {
       e.preventDefault();
@@ -410,8 +550,17 @@ export class BattleScene extends Phaser.Scene {
       const game = this.session.game;
       this.setView(this.viewArea === this.me ? game.arenaOf(game.players[this.me]!.team) : this.me);
     });
-    key('keydown-ESC', () => !this.ui.introOpen && (this.ui.optionsOpen ? this.ui.toggleOptions() : this.session.game.phase === 'over' ? this.toMenu() : this.clearSelection()));
+    // Esc closes what is open (options, pause), then drops a selection, then pauses (solo).
+    anyKey('keydown-ESC', () => {
+      if (this.ui.introOpen) return;
+      if (this.ui.optionsOpen) return this.ui.toggleOptions();
+      if (this.session.game.phase === 'over') return this.toMenu();
+      if (this.paused) return this.togglePause();
+      if (this.selectedBuild !== null || this.selectedUnit !== null || !this.canPause) return this.clearSelection();
+      this.togglePause();
+    });
     key('keydown-R', () => this.session.game.phase === 'over' && this.playAgain());
+    key('keydown-ENTER', () => this.campaign && this.session.game.phase === 'over' && this.toMenu());
     key('keydown-U', () => this.upgradeSelected());
     key('keydown-DELETE', () => this.sellSelected());
     key('keydown-BACKSPACE', () => this.sellSelected());
@@ -426,6 +575,7 @@ export class BattleScene extends Phaser.Scene {
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.pointerWorld(p) && this.wheel(dy));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => p.wasTouch && this.touchDrag(p));
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.paused) return;
       const w = this.pointerWorld(p);
       // Touch acts on release, so a swipe can pan the camera instead.
       if (p.wasTouch) return void (this.touchStart = w ? { x: p.x, y: p.y, panned: false } : null);
@@ -438,7 +588,7 @@ export class BattleScene extends Phaser.Scene {
       const start = this.touchStart;
       this.touchStart = null;
       const w = this.pointerWorld(p);
-      if (p.wasTouch && start && !start.panned && w) this.touchTap(w);
+      if (p.wasTouch && start && !start.panned && w && !this.paused) this.touchTap(w);
     });
   }
 
@@ -515,8 +665,15 @@ export class BattleScene extends Phaser.Scene {
 
   /** Tab key or click; a second one on the send tab turns its page. */
   private pickMode(mode: SlotMode): void {
+    if (mode === 'send' && this.session.game.pve) return;
     if (mode === 'send' && this.mode === 'send') this.nextSendPage();
     else this.setSlotMode(mode);
+  }
+
+  /** Campaign: done building, the wave comes now. */
+  private startWave(): void {
+    this.selectedBuild = null;
+    this.feedback(this.session.send({ type: 'startWave' }), 'WAVE STARTS!', 'click');
   }
 
   /** A command card slot arms a fighter for placement, sends a merc or buys an upgrade, depending on the slot mode. */
@@ -546,7 +703,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private nextSendPage(): void {
-    this.sendPage = (this.sendPage + 1) % Math.ceil(this.sends().length / SEND_PAGE_SIZE);
+    const pages = Math.ceil(this.sends().length / SEND_PAGE_SIZE);
+    if (pages) this.sendPage = (this.sendPage + 1) % pages;
   }
 
   private buyWorker(): void {
@@ -632,12 +790,17 @@ export class BattleScene extends Phaser.Scene {
 
   /** Solo: same setup once more; online games go back to the menu. */
   private playAgain(): void {
-    if (!this.solo) return this.toMenu();
+    if (!this.solo || this.campaign) return this.toMenu();
     this.scene.stop('ui');
     this.scene.restart({ solo: this.solo });
   }
 
   private toMenu(): void {
+    if (this.campaign) {
+      this.scene.stop('ui');
+      this.scene.start('campaign', { run: this.campaign });
+      return;
+    }
     if (this.session.online) {
       void (this.session as NetSession).room.leave();
       clearRejoin();
@@ -947,7 +1110,8 @@ export class BattleScene extends Phaser.Scene {
           for (const view of this.views.values()) view.fought = false;
         }
         if (ev.phase === 'fight') {
-          this.slotMode = 'send';
+          // Campaign nodes have no sends: the card stays where it was.
+          if (!game.pve) this.slotMode = 'send';
           this.selectedBuild = null;
           this.soloReport?.wave();
         }
@@ -1012,6 +1176,7 @@ export class BattleScene extends Phaser.Scene {
         return;
       }
       case 'gameOver':
+        if (this.campaign) return this.endNode(ev.winner);
         this.soloReport?.end(ev.winner, false);
         this.showGameOver(ev.winner);
         return;
@@ -1158,6 +1323,12 @@ export class BattleScene extends Phaser.Scene {
 }
 
 /** Dev deep link: `?builder=grove&size=2&mode=ar` (ap, ar, sd, apr) starts a solo game directly. */
+/** Dev aid: `?fast` shortens build phases for quick playtests. */
+function devData(data: GameData): GameData {
+  if (!new URLSearchParams(location.search).has('fast')) return data;
+  return { ...data, rules: { ...data.rules, firstBuildMs: 8000, buildBaseMs: 8000, buildPerWaveMs: 0, arenaBuildMs: 8000 } };
+}
+
 function soloFromUrl(): SoloConfig {
   const params = new URLSearchParams(location.search);
   const builders = Object.keys(LEGION_DATA.builders);

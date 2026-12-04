@@ -1,6 +1,37 @@
 # CAMPAIGN – Roguelike-Kampagne (Phase 2)
 
-Design-Dokument für den neuen Modus. Kurzfassung in [roadmap.md](roadmap.md), Spielregeln in [mechanics.md](mechanics.md). Stand: 4. Nov 2026, noch nichts umgesetzt.
+Design-Dokument für den neuen Modus. Kurzfassung in [roadmap.md](roadmap.md), Spielregeln in [mechanics.md](mechanics.md).
+
+## Stand (5. Nov 2026): M0 + M1 umgesetzt
+
+Akt 1 ist von Start bis Boss spielbar (Menü CAMPAIGN oder `?campaign`). Technik siehe `CLAUDE.md` (Abschnitt Architecture, Campaign).
+
+Umgesetzt:
+- **M0**: optionale Sim-Hooks `GameConfig.campaign` (nur Team 0, Wellen-Ausschnitt, Start-Snapshot, Elite-Affix), `game.campaignState()`, `game.pve`. Der Golden-Test (`shared/src/sim/golden.test.ts`) pinnt drei klassische Bot-Partien, eine davon durch die Arena nach Welle 10.
+- **M1**: Karte (6 gemischte Zeilen, Rest-Zeile, Boss), Knoten Battle, Elite (5 Affixe), Shop, Rest, Treasure, Boss. Dazu Draft, 7 Relikte und König-HP über den Run. Ein Autosave hält den Run (Profil-Slots kommen in M2). Ein abgebrochener Kampf startet am Knotenanfang neu.
+
+Entscheidungen beim Umsetzen (weichen teils von unten ab):
+- **Start:** Man wählt 1 aus T1/T2 des Builders. Einige T1 sind reine Support-Einheiten (z. B. die Pop Mine von Tinker) und halten Welle 1 allein nicht.
+- **Draft:**
+  - Jeder Builder hat genau 6 Basis-Fighter. Fehlende eigene im Tier-Fenster kommen zuerst, höchstens 2 pro Draft; der Rest kommt aus anderen Buildern.
+  - Tier-Fenster in Akt 1: T1–3, bei Elite und Boss +1.
+  - Roster-Cap 10. Beim Ersetzen bleiben gebaute Einheiten stehen.
+- **Wellen:** Wellen laufen fortlaufend, nur Kämpfe bringen sie weiter. Battle und Elite spielen die nächsten 2 Wellen; Loot, Shop und Rest überspringen nichts. Nach Welle 9 wiederholen weitere Kämpfe die Wellen 8–9, der Boss spielt Welle 10. Die Karte garantiert mindestens 4 Kämpfe pro Pfad (`MIN_FIGHTS`). Zuerst hing die Welle an der Kartenzeile: Wer Umwege nahm, kam zu schwach in Welle 8 an.
+- **Karte:** Pro Zeile gibt es höchstens 1 Elite, 1 Shop und 1 Rest.
+- **Income:** `incomeAt(welle) = 4 + 2·welle` als Basis pro Knoten. König-Upgrades geben weiter +3.
+- **König:** Wellen-Buffs und Grants sind aus, weil sich Wellennummern über Knoten wiederholen. Der König wächst nur über Upgrades und Relikte.
+- **Preise (Lumber):** Relikt 90, Heilung 50 (+25 %), Rekrut 60. Draft überspringen: +20. Rest: +30 % HP oder +1 Wisp.
+
+Headless-Sim (`npx tsx tools/campaign/sim.ts all 5`, Stand 12.11.2026): 42/95 Runs gewonnen (44 %). Die Sim spielt den Klassik-Bot, gibt Fernkämpfern aber nie mehr Gold als der Front; mit dem reinen Bot (`--bot`) baut sie nur nach Preis und Typ. `--trace` zeigt jeden Kampf (Wellen, Leaks, Armee, Gold).
+
+Befunde (11.11.2026, noch mit einem wählbaren Starter und Elites ab Zeile 3: 38/95):
+- **Starter-Falle:** Ein Fernkämpfer als einziger Starter (Grove, Order, Warclan: der teurere der beiden) leakte schon in Welle 1–2 rund 25 Creeps und starb in Welle 3–4. Deshalb startet ein Run jetzt mit beiden Startern (T1 + T2), ohne Auswahl.
+- **Wellen 5–6 (Gale Hawk):** Hier enden die meisten Runs, früher vor allem an einer Elite in Zeile 3 mit nur 3 Fightern im Roster. Elites kommen jetzt erst ab Zeile 4; die Wellen 5–6 bleiben auch als normaler Kampf die häufigste Todesstelle.
+- **Alles oder nichts:** Bricht die Linie, leaken 20+ Creeps und der König stirbt in derselben Welle. König-HP ×2 brachte nur +3 Siege, doppelter Königsschaden +10: Der König verliert nicht langsam HP, die Run-HP wirken kaum als Puffer.
+- **Boss:** Drei Leaks der Warlord-Bosse töten den König.
+- **Spreizung:** Wildfolk, Umbral, Abyss, Warclan, Clockwork 5/5; Feral, Order, Tidal, Grove, Spectral, Crypt, Tinker 0/5. Ein Teil davon ist der Bot (billige T1 in Masse, bis das Food voll ist), kein sicheres Balance-Signal.
+
+Für M4 mit Spielgefühl nachjustieren.
 
 ## 1. Ziel und Leitplanken
 
@@ -26,7 +57,7 @@ Titel → CAMPAIGN → Slot wählen → Hub (Talente, Freischaltungen)
 | 3 | 21–29 | Mountain Titan (Welle 30) | ~15–20 min |
 | (Finale, später) | – | Abyss Lord (Welle 31) | Freischaltung |
 
-Die Creeps kommen aus den bestehenden `WAVES` in `shared/src/data/legion.ts`. Die Stärke richtet sich nach der **Zeile auf der Karte**, nicht nach der Zahl der schon gekämpften Wellen. Wer einen Pfad mit weniger Kämpfen nimmt, bekommt also nicht leichtere Wellen, sondern nur weniger Gold und weniger Drafts.
+Die Creeps kommen aus den bestehenden `WAVES` in `shared/src/data/legion.ts`. Die Wellen laufen **fortlaufend**: Jeder Kampf spielt die nächsten Wellen, Umwege über Loot, Shop oder Rest überspringen keine. Jeder Pfad hat mindestens 4 Kämpfe, damit das Heer vor dem Boss genug gewachsen ist.
 
 ## 3. Karte und Knoten
 
@@ -46,7 +77,7 @@ Regeln für den Generator:
 - Zeile 1 ist immer ein Battle.
 - Direkt vor dem Boss liegt immer ein Rest.
 - Es gibt mindestens einen Shop pro Akt.
-- Elites kommen frühestens in Zeile 3.
+- Elites kommen frühestens in Zeile 4.
 - Zwei Nicht-Kampf-Knoten folgen nie direkt aufeinander.
 
 **Elite-Affixe** sind Modifier auf den Creeps einer Welle. Technisch nutzen sie `UnitState.mods`/`granted`, die es schon gibt (heute nur für Könige):
@@ -75,7 +106,7 @@ Regeln für den Generator:
 
 ## 5. Draft und Roster
 
-- **Start:** Man wählt einen freigeschalteten Builder und beginnt mit **einem** Tier-1-Fighter aus dessen Pool.
+- **Start:** Man wählt einen freigeschalteten Builder und beginnt mit dessen Tier-1- und Tier-2-Fighter (ohne Auswahl: ein einzelner Fernkämpfer als Starter hielt die ersten Wellen nicht).
 - **Nach jedem Kampfknoten** wählt man 1 aus 3 Fightern. Alternativ überspringt man und bekommt dafür Lumber.
   - Herkunft: ~80 % aus dem eigenen Builder-Pool, ~20 % aus anderen *freigeschalteten* Buildern.
   - Tier-Gewichtung: Akt 1 = T1–2, Akt 2 = T2–4, Akt 3 = T4–6. Elites und Bosse liefern ein Tier höher.
@@ -255,11 +286,12 @@ Die Kampagne lebt fast nur in neuen Dateien. Gemeinsame Berührungspunkte:
 
 ## 12. Offene Entscheidungen
 
-- Welche 3 Starter-Builder
-- Roster-Cap 10 ok? Was passiert beim Ersetzen mit schon gebauten Einheiten?
-- Wellen pro Knoten fix 2, oder Battle 2 und Elite 3?
-- Volle Heilung beim Aktwechsel, oder nur über Rest?
-- Income-Quelle ohne Sends
+- Welche 3 Starter-Builder (M2; bis dahin sind alle wählbar)
+- ~~Roster-Cap / Ersetzen~~ → Cap 10, gebaute Einheiten bleiben
+- ~~Wellen pro Knoten~~ → Battle 2, Elite 2 + Affix
+- Volle Heilung beim Aktwechsel, oder nur über Rest? (erst mit Akt 2 relevant)
+- ~~Income-Quelle ohne Sends~~ → steigendes Basis-Income, Werte per Sim/Spielgefühl justieren
+- Boss-Härte: 3 Leaks = König tot, ok so?
 - Renown-Raten und Freischaltkosten
 - endgültige Talentliste
 - Story: Namen des Königs und des Beraters, Akt-Regionen

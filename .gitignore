@@ -6,3 +6,4 @@ reference/
 media/
 desktop/app/
 desktop/release/
+*.stackdump
