@@ -172,6 +172,8 @@ export class BattleScene extends Phaser.Scene {
   private hpBars!: Phaser.GameObjects.Graphics;
   /** Aura totals on the units on screen, recomputed every frame for the buff pips. */
   private readonly auraMap = new Map<number, AuraTotals>();
+  /** Damage too small to show yet, per target (shown once it reaches 1). */
+  private readonly damageCarry = new Map<number, number>();
   private trails!: SwingTrails;
   private selArrow!: Phaser.GameObjects.Triangle;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -1106,9 +1108,20 @@ export class BattleScene extends Phaser.Scene {
           view.flashUntil = this.time.now + 70;
         }
         if (!digits) return;
+        // Tiny hits (thorns on weak early creeps, a slow poison) add up per unit until they show as
+        // at least 1, instead of a row of zeros.
+        let amount = ev.amount;
+        if (amount < 1) {
+          amount += this.damageCarry.get(ev.targetId) ?? 0;
+          if (amount < 1) {
+            this.damageCarry.set(ev.targetId, amount);
+            return;
+          }
+          this.damageCarry.delete(ev.targetId);
+        }
         const p = this.session.interpolated(ev.targetId) ?? at;
         const s = this.toField(area, p.x, p.y);
-        this.damageNumber(s.x, s.y - 18, Math.round(ev.amount));
+        this.damageNumber(s.x, s.y - 18, Math.round(amount));
         return;
       }
       case 'death': {
@@ -1151,6 +1164,7 @@ export class BattleScene extends Phaser.Scene {
         }
         const prev = this.lastPhase;
         this.lastPhase = ev.phase;
+        this.damageCarry.clear();
         if (ev.phase === 'arena') {
           this.ui.showBanner(['ARENA BATTLE!', 'ALL ARMIES CLASH'], 2000);
           // Showcase clips stay on their lane.

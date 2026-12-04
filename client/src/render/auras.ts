@@ -1,7 +1,7 @@
 import { AURA_STATS, sumAuras, type AbilityDef, type AuraStat, type AuraTotals, type GameView, type UnitState } from '@legion/shared';
 
 /** Aura colours: carrier rings, the buff pips over units and the bonus list in the info panel. */
-export const AURA_GLOW: Record<AuraStat, number> = { damage: 0xff6040, armor: 0x60a0ff, attackSpeed: 0xffe060, regen: 0x60ff90 };
+export const AURA_GLOW: Record<AuraStat, number> = { damage: 0xff6040, armor: 0x60a0ff, attackSpeed: 0xffe060, regen: 0x60ff90, thorns: 0xc0f0ff };
 /** Enemy debuff auras (and what they take away) show in purple. */
 export const DEBUFF_GLOW = 0xb050ff;
 

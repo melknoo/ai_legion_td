@@ -923,6 +923,9 @@ export class Game implements GameView {
     // Thorns punish melee attackers.
     if (sd.attack.range <= MELEE_RANGE && !source.dead) {
       for (const a of this.abilitiesOf(target)) if (a.kind === 'thorns') this.dealDamage(target, source, amount * a.ratio);
+      // Thorns auras of allies nearby come on top.
+      const ward = this.aura(target).thorns;
+      if (ward > 0 && !source.dead) this.dealDamage(target, source, amount * ward);
     }
   }
 

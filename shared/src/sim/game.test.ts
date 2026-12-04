@@ -578,6 +578,21 @@ describe('abilities', () => {
     expect(thorn).toBeDefined();
   });
 
+  it('a thorns aura makes melee allies return damage, small shares included', () => {
+    const data = testData();
+    data.units.sprout = { ...data.units.sprout!, hp: 3000 };
+    // The ward stands at the back and is never hit itself; the sprout has no thorns of its own.
+    data.units.archer = { ...data.units.archer!, abilities: [{ name: 'Ward', kind: 'aura', stat: 'thorns', amount: 0.05, radius: 2000 }] };
+    const g = newGame(data);
+    g.apply({ type: 'build', player: 0, unit: 'sprout', col: 0, row: 2 });
+    g.apply({ type: 'build', player: 0, unit: 'archer', col: 4, row: 2 });
+    const sprout = fightersOf(g, 0).find((u) => u.def === 'sprout')!;
+    // A grub hit (5-7, minus armor) returns well under 1 HP, but it still lands.
+    const events = runUntil(g, (ev) => ev.some((e) => e.type === 'damage' && e.sourceId === sprout.id && e.amount < 1), 8000);
+    const reflect = events.find((e) => e.type === 'damage' && e.sourceId === sprout.id && e.amount < 1);
+    expect(reflect && reflect.type === 'damage' && reflect.amount).toBeGreaterThan(0);
+  });
+
   it('novas blast every enemy nearby', () => {
     const g = withArcher([{ name: 'Quake', kind: 'nova', damage: 5, radius: 2000, cooldownMs: 500 }]);
     // A nova once several creeps have spawned hits all of them in the same tick.

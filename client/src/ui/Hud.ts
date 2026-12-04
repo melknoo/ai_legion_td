@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { MELEE_RANGE, describeAbility, rerollCost, type AuraStat, type GameView, type KingStat, type TeamId, type UnitDef, type UnitState } from '@legion/shared';
+import { AURA_SHARE, MELEE_RANGE, describeAbility, rerollCost, type AuraStat, type GameView, type KingStat, type TeamId, type UnitDef, type UnitState } from '@legion/shared';
 import { DIR, UNIT_SPRITES, builderPortrait, spriteKey } from '../assets/manifest.ts';
 import { HUD_H, HUD_Y } from '../layout.ts';
 import { activeAuras, auraOn } from '../render/auras.ts';
@@ -91,7 +91,7 @@ const QUEUE_GROUPS = 10;
 /** Lines the info panel body can hold. */
 const BODY_LINES = 4;
 /** Aura stats in the info panel's bonus row. */
-const AURA_SHORT: Record<AuraStat, string> = { damage: 'DMG', armor: 'ARM', attackSpeed: 'SPD', regen: 'REG' };
+const AURA_SHORT: Record<AuraStat, string> = { damage: 'DMG', armor: 'ARM', attackSpeed: 'SPD', regen: 'REG', thorns: 'THORN' };
 /** Action buttons under a selected fighter: its upgrade choices, then Sell. */
 const ACTION_SLOTS = 5;
 /** King HP bars in the top bar; the next-wave button sits right of them. */
@@ -633,7 +633,7 @@ export class Hud {
     const row: Segment[] = [{ text: 'AURA', color: 0xc0c8f0, gap: 6 }];
     for (const b of buffs) {
       const sign = b.amount > 0 ? '+' : '-';
-      const value = b.stat === 'damage' || b.stat === 'attackSpeed' ? pct(Math.abs(b.amount)) : String(Math.round(Math.abs(b.amount) * 10) / 10);
+      const value = AURA_SHARE[b.stat] ? pct(Math.abs(b.amount)) : String(Math.round(Math.abs(b.amount) * 10) / 10);
       const next: Segment = { text: `${AURA_SHORT[b.stat]}${sign}${value}`, color: b.color, gap: 6 };
       if (segmentsWidth([...row, next]) > INFO.w - 8) break;
       row.push(next);

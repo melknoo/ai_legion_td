@@ -30,7 +30,7 @@ const seat = (i: number, team: 0 | 1, builder: string): PlayerConfig => ({ id: `
 
 describe('classic golden games', () => {
   it('1v1 bots replay identically', () => {
-    expect(playClassic(11, [seat(0, 0, 'grove'), seat(1, 1, 'frost')], 12)).toBe('6/502000/ce4d1c1a');
+    expect(playClassic(11, [seat(0, 0, 'grove'), seat(1, 1, 'frost')], 12)).toBe('6/492400/c4b02204');
   });
 
   it('2v2 bots with prophet and chimera replay identically', () => {

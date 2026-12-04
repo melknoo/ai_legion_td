@@ -1,10 +1,10 @@
 /** Stats an aura can change for every unit around its carrier. */
-export type AuraStat = 'damage' | 'armor' | 'attackSpeed' | 'regen';
-export const AURA_STATS: readonly AuraStat[] = ['damage', 'armor', 'attackSpeed', 'regen'];
+export type AuraStat = 'damage' | 'armor' | 'attackSpeed' | 'regen' | 'thorns';
+export const AURA_STATS: readonly AuraStat[] = ['damage', 'armor', 'attackSpeed', 'regen', 'thorns'];
 
 /** What all auras around a unit add up to, per stat (negative: an enemy debuff aura). */
 export type AuraTotals = Record<AuraStat, number>;
-export const NO_AURA: Readonly<AuraTotals> = Object.freeze({ damage: 0, armor: 0, attackSpeed: 0, regen: 0 });
+export const NO_AURA: Readonly<AuraTotals> = Object.freeze({ damage: 0, armor: 0, attackSpeed: 0, regen: 0, thorns: 0 });
 
 /** The parts of a unit the aura rule looks at (the sim's units and the client's mirror both fit). */
 export interface AuraUnit {
@@ -49,7 +49,10 @@ export function sumAuras<U extends AuraUnit>(
  * them on attack, on hit, every tick (auras) or on a cooldown (heal, nova).
  */
 export type AbilityEffect =
-  /** `amount`: fraction for damage/attackSpeed, flat for armor/regen; `enemies` makes it a debuff. */
+  /**
+   * `amount`: fraction for damage/attackSpeed/thorns, flat for armor/regen; `enemies` makes it a
+   * debuff. A thorns aura makes allies return that share of melee damage, on top of their own.
+   */
   | { kind: 'aura'; stat: AuraStat; amount: number; radius: number; enemies?: boolean }
   /** Enemies near the target take `ratio` of the hit. */
   | { kind: 'splash'; radius: number; ratio: number }
@@ -92,14 +95,16 @@ export type EffectKind = 'crit' | 'heal' | 'nova' | 'stun' | 'splash';
 export const EFFECT_KINDS: readonly EffectKind[] = ['crit', 'heal', 'nova', 'stun', 'splash'];
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-const AURA_LABEL: Record<AuraStat, string> = { damage: 'DMG', armor: 'ARMOR', attackSpeed: 'ATK SPD', regen: 'REGEN' };
+const AURA_LABEL: Record<AuraStat, string> = { damage: 'DMG', armor: 'ARMOR', attackSpeed: 'ATK SPD', regen: 'REGEN', thorns: 'THORNS' };
+/** Aura stats given as a share (percent) rather than a flat amount. */
+export const AURA_SHARE: Readonly<Record<AuraStat, boolean>> = { damage: true, armor: false, attackSpeed: true, regen: false, thorns: true };
 
 /** Short HUD description (fits the 8 px info panel). */
 export function describeAbility(a: AbilityDef): string {
   switch (a.kind) {
     case 'aura': {
       const sign = a.enemies ? '-' : '+';
-      const value = a.stat === 'damage' || a.stat === 'attackSpeed' ? pct(a.amount) : String(a.amount);
+      const value = AURA_SHARE[a.stat] ? pct(a.amount) : String(a.amount);
       return `AURA ${sign}${value} ${AURA_LABEL[a.stat]}`;
     }
     case 'splash':
