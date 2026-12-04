@@ -121,6 +121,8 @@ export interface LobbyMessages {
   setName: string;
   /** Also sent during the game. */
   chat: { scope: ChatScope; text: string };
+  /** In the game's build phase: done building (or not). The wave starts once every human is. */
+  waveReady: boolean;
 }
 
 /** Picks `count` distinct builders using `random` in [0, 1). */

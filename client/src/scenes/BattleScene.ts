@@ -293,6 +293,7 @@ export class BattleScene extends Phaser.Scene {
         pickSlot: (i) => this.slotKey(i),
         pickMode: (mode) => this.pickMode(mode),
         startWave: () => this.startWave(),
+        toggleReady: () => this.toggleReady(),
         toggleTypeChart: () => this.ui.toggleTypeChart(),
         upgrade: (to) => this.upgradeSelected(to),
         sell: () => this.sellSelected(),
@@ -306,6 +307,7 @@ export class BattleScene extends Phaser.Scene {
         hoverUnit: this.hoverUnit,
         slotMode: this.mode,
         sendPage: this.sendPage,
+        ready: this.session.readyState(),
       }),
     };
     this.scene.launch('ui', link);
@@ -573,6 +575,7 @@ export class BattleScene extends Phaser.Scene {
     key('keydown-R', () => this.session.game.phase === 'over' && this.playAgain());
     key('keydown-ENTER', () => this.campaign && this.session.game.phase === 'over' && this.toMenu());
     key('keydown-U', () => this.upgradeSelected());
+    key('keydown-L', () => (this.session.game.pve ? this.startWave() : this.toggleReady()));
     key('keydown-DELETE', () => this.sellSelected());
     key('keydown-BACKSPACE', () => this.sellSelected());
     // Tab 3's buys also work from the other tabs.
@@ -685,6 +688,19 @@ export class BattleScene extends Phaser.Scene {
   private startWave(): void {
     this.selectedBuild = null;
     this.feedback(this.session.send({ type: 'startWave' }), 'WAVE STARTS!', 'click');
+  }
+
+  /** Done building: solo the wave starts now, online once every player is ready (click again to take it back). */
+  private toggleReady(): void {
+    if (this.session.game.phase !== 'build') return;
+    const st = this.session.readyState();
+    if (!st) {
+      this.selectedBuild = null;
+      return this.feedback(this.session.setReady(true), 'WAVE STARTS!', 'click');
+    }
+    const ready = !st.me;
+    if (ready) this.selectedBuild = null;
+    this.feedback(this.session.setReady(ready), ready ? `READY ${st.ready + 1}/${st.humans}` : 'NOT READY', 'click');
   }
 
   /** A command card slot arms a fighter for placement, sends a merc or buys an upgrade, depending on the slot mode. */

@@ -109,4 +109,13 @@ export class LocalSession implements Session {
   send(cmd: PlayerCommand): CommandResult {
     return this.game.apply({ ...cmd, player: this.localPlayer } as Command);
   }
+
+  /** The only human here: ready starts the wave (bots are always ready). */
+  setReady(ready: boolean): CommandResult {
+    return ready ? this.game.endBuildPhase() : { ok: true };
+  }
+
+  readyState(): null {
+    return null;
+  }
 }

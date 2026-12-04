@@ -119,6 +119,10 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
       const p = this.slotOf(client);
       if (p && this.inLobby()) p.ready = !!ready;
     });
+    this.onMessage('waveReady', (client, ready: boolean) => {
+      const p = this.slotOf(client);
+      if (p && this.game?.phase === 'build' && typeof ready === 'boolean') p.waveReady = ready;
+    });
     this.onMessage('addBot', (client, team: TeamId) => {
       if (!this.isHost(client) || !this.inLobby() || (team !== 0 && team !== 1) || this.teamSize(team) >= MAX_TEAM_SIZE) return;
       const builders = rollableBuilders(this.data);
@@ -310,6 +314,7 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
     this.state.players.forEach((p, i) => {
       if (p.bot || !p.connected) for (const cmd of botCommands(game, i)) game.apply(cmd);
     });
+    this.startWhenReady(game);
     const events = game.tick();
     if (events.length) this.pending.push([game.timeMs, encodeEvents(events)]);
     this.syncState();
@@ -325,6 +330,20 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
       this.pending = [];
       monitor.gameEnded(this.roomId, { wave: game.wave, winner: game.winner, abandoned: false, builders: this.builders() });
     }
+  }
+
+  /**
+   * Every human still connected said they're done building: the wave starts now. Bots and dropped
+   * seats (a bot plays them) count as ready. The flags reset once the build phase is over.
+   */
+  private startWhenReady(game: Game): void {
+    const players = this.state.players;
+    if (game.phase !== 'build') {
+      for (const p of players) if (p.waveReady) p.waveReady = false;
+      return;
+    }
+    const humans = players.filter((p) => !p.bot && p.connected);
+    if (humans.length && humans.every((p) => p.waveReady)) game.endBuildPhase();
   }
 
   /** Mirrors the simulation into the synced schema; unchanged fields cost nothing. */

@@ -38,6 +38,8 @@ export const NetPlayer = schema(
     /** Single draft: the builders this player may choose from. */
     offer: t.array('string'),
     ready: t.boolean(),
+    /** In the game: done with this build phase (reset when the phase ends). */
+    waveReady: t.boolean(),
     bot: t.boolean(),
     connected: t.boolean(),
     gold: t.uint32(),

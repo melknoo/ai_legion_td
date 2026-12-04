@@ -357,6 +357,14 @@ export class Game implements GameView {
   /** Campaign: the lone player ends the build phase; the wave starts with the next tick. */
   private startWave(): CommandResult {
     if (!this.pve) return fail('campaign only');
+    return this.endBuildPhase();
+  }
+
+  /**
+   * Ends the build phase now; the wave (or the arena battle) starts with the next tick. Not a
+   * player command: the server calls it once every human player is ready, solo games when theirs is.
+   */
+  endBuildPhase(): CommandResult {
     if (this.phase !== 'build') return fail('wave is running');
     this.phaseEndsAtMs = this.timeMs;
     return { ok: true };

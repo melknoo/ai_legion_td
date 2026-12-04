@@ -31,6 +31,8 @@ export interface HudState {
   hoverUnit: number | null;
   slotMode: SlotMode;
   sendPage: number;
+  /** Online: humans ready for the wave; solo: null (ready starts the wave at once). */
+  ready: { ready: number; humans: number; me: boolean } | null;
 }
 
 export interface HudActions {
@@ -40,6 +42,8 @@ export interface HudActions {
   pickMode(mode: SlotMode): void;
   /** Campaign: end the build phase now. */
   startWave(): void;
+  /** Classic: done building (online: once everyone is, the wave starts). */
+  toggleReady(): void;
   toggleTypeChart(): void;
   upgrade(to: string): void;
   sell(): void;
@@ -62,6 +66,7 @@ type Hover =
   | { on: 'action'; index: number }
   | { on: 'mode'; mode: SlotMode }
   | { on: 'go' }
+  | { on: 'ready' }
   | { on: 'chart' }
   | { on: 'wave' };
 
@@ -122,6 +127,8 @@ const SKILL_CROP = { top: 1, height: SLOT.h };
 export class Hud {
   private hover: Hover | null = null;
   private readonly topText: Phaser.GameObjects.BitmapText;
+  /** Classic build phase: the wave counter doubles as the READY button. */
+  private readonly readyButton?: { bg: Phaser.GameObjects.Image; check: Phaser.GameObjects.Image; textures: Record<'slot' | 'slotHover' | 'slotActive', string> };
   private readonly kingBars: Phaser.GameObjects.Graphics;
   /** Creeps and sends still alive on each team's side, next to its king bar. */
   private readonly alive: Phaser.GameObjects.BitmapText[];
@@ -173,6 +180,18 @@ export class Hud {
 
     // Top bar (y 1..24); the battlefield viewport sits below it.
     ff6Window(scene, 2, 1, 476, 23);
+    if (!game.pve) {
+      // The campaign has its GO tab instead.
+      const textures = {
+        slot: panelTexture(scene, 88, 21, 'slot'),
+        slotHover: panelTexture(scene, 88, 21, 'slotHover'),
+        slotActive: panelTexture(scene, 88, 21, 'slotActive'),
+      };
+      const bg = scene.add.image(4, 2, textures.slot).setOrigin(0, 0).setVisible(false);
+      const check = scene.add.image(83, 15, 'icon-check').setOrigin(0, 0).setVisible(false);
+      bindPress(bg.setInteractive({ useHandCursor: true }), { onClick: () => act.toggleReady(), onHover: hoverFn({ on: 'ready' }) });
+      this.readyButton = { bg, check, textures };
+    }
     this.topText = scene.add.bitmapText(8, 4, FONT, '').setLineSpacing(2);
     const myTeam = game.players[player]!.team;
     // Campaign: just your king (no foe side).
@@ -306,7 +325,7 @@ export class Hud {
   update(s: HudState): void {
     const g = this.game;
     const me = g.players[this.player]!;
-    this.drawTop();
+    this.drawTop(s);
 
     // Slots: fighters for gold (placeable between waves, browsable during one), sends for lumber,
     // or wisps, farm and king upgrades.
@@ -509,6 +528,18 @@ export class Hud {
     }
     if (h?.on === 'go') {
       return this.showText('icon-bow', 'START WAVE', TOUCH ? '' : 'KEY 2', g.phase === 'build' ? 'DONE BUILDING?\nSKIP THE TIMER' : 'WAVE IS RUNNING');
+    }
+    if (h?.on === 'ready') {
+      const online = s.ready !== null;
+      const body =
+        g.phase !== 'build'
+          ? 'WAVE IS RUNNING'
+          : !online
+            ? 'DONE BUILDING?\nSTART THE WAVE NOW'
+            : s.ready?.me
+              ? 'WAITING FOR THE\nOTHERS (AGAIN: UNDO)'
+              : 'WAVE STARTS ONCE\nEVERYONE IS READY';
+      return this.showText('icon-check', 'READY', TOUCH ? '' : 'KEY L', body);
     }
     if (h?.on === 'chart') {
       return this.showText(ARMOR_ICON, 'DAMAGE TYPES', TOUCH ? '' : 'T: OPEN CHART', 'ATTACK VS ARMOR');
@@ -732,10 +763,19 @@ export class Hud {
 
   // ---- top bar ------------------------------------------------------------------
 
-  private drawTop(): void {
+  private drawTop(s: HudState): void {
     const g = this.game;
     const secs = Math.max(0, Math.ceil((g.phaseEndsAtMs - g.timeMs) / 1000));
-    const phase = g.phase === 'build' ? `${g.arenaNext ? 'ARENA' : 'BUILD'} ${secs}s` : g.phase === 'fight' ? 'FIGHT!' : g.phase === 'arena' ? 'ARENA!' : g.pve ? 'NODE OVER' : 'GAME OVER';
+    const build = g.phase === 'build';
+    // Online, once you're ready the line counts who else is.
+    const waiting = build && s.ready?.me ? `READY ${s.ready.ready}/${s.ready.humans}` : '';
+    const phase = build ? waiting || `${g.arenaNext ? 'ARENA' : 'BUILD'} ${secs}s` : g.phase === 'fight' ? 'FIGHT!' : g.phase === 'arena' ? 'ARENA!' : g.pve ? 'NODE OVER' : 'GAME OVER';
+    if (this.readyButton) {
+      const b = this.readyButton;
+      const me = !!s.ready?.me;
+      b.bg.setVisible(build).setTexture(me ? b.textures.slotActive : this.hover?.on === 'ready' ? b.textures.slotHover : b.textures.slot);
+      b.check.setVisible(build).setTint(me ? 0x70ff90 : 0x8088b0);
+    }
     this.topText.setText(`${g.pve ? `WAVE ${g.wave}` : `WAVE ${g.wave}/${g.data.waves.length}`}\n${phase}`);
     const myTeam = g.players[this.player]!.team;
     const bars = this.kingBars.clear();
