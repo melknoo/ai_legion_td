@@ -108,6 +108,11 @@ export interface Rules {
   /** Safety cap only; the original has no fight time limit. */
   maxFightMs: number;
   spawnIntervalMs: number;
+  /**
+   * Leaked creeps and sends are on the way to the king this long (out of sight) before they enter
+   * its arena, so a leak doesn't reach the king while the other lanes still fight their wave.
+   */
+  leakDelayMs: number;
   /** Refund for fighters not built in the current build phase. */
   sellRefund: number;
   creepAggroRange: number;

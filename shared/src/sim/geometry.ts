@@ -22,6 +22,9 @@ export const ARENA = {
   kingY: 288,
 } as const;
 
+/** Area of leaked attackers on their way to the king: in no lane or arena, so nothing draws or fights them. */
+export const TRANSIT_AREA = 255;
+
 export function cellCenter(col: number, row: number): { x: number; y: number } {
   return { x: LANE.gridX + col * CELL + CELL / 2, y: row * CELL + CELL / 2 };
 }

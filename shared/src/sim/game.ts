@@ -1,5 +1,5 @@
 import { computeDamage } from './damage.ts';
-import { ARENA, CELL, LANE, cellCenter, isValidCell } from './geometry.ts';
+import { ARENA, CELL, LANE, TRANSIT_AREA, cellCenter, isValidCell } from './geometry.ts';
 import { Rng } from './rng.ts';
 import { MELEE_RANGE, type GameData, type KingStat, type Phase, type TeamId, type UnitDef, type UnitKind } from './types.ts';
 import type { GameView } from './view.ts';
@@ -196,6 +196,13 @@ interface Shot {
   primary: boolean;
 }
 
+/** A leaked attacker on its way to the king's arena. */
+interface Transit {
+  unitId: number;
+  arena: number;
+  atMs: number;
+}
+
 export class Game implements GameView {
   readonly data: GameData;
   readonly players: PlayerState[];
@@ -228,6 +235,7 @@ export class Game implements GameView {
   /** Aura bonuses per unit, recomputed every fight tick. */
   private readonly auras = new Map<number, AuraTotals>();
   private shots: Shot[] = [];
+  private transit: Transit[] = [];
   /** Campaign node settings; null in the classic modes. */
   readonly campaign: CampaignConfig | null;
 
@@ -597,6 +605,7 @@ export class Game implements GameView {
     for (const u of [...this.units.values()]) {
       if (u.kind === 'creep' || u.kind === 'merc') this.remove(u);
     }
+    this.transit = [];
     this.restoreUnits();
     const bonus = this.data.waves[this.wave - 1]?.levelBonus ?? 0;
     for (const p of this.players) {
@@ -741,10 +750,11 @@ export class Game implements GameView {
   private stepFight(): void {
     const dt = TICK_MS / 1000;
     this.spawnWave();
+    this.releaseLeaks();
     this.computeAuras();
     this.landShots();
     for (const u of [...this.units.values()]) {
-      if (u.dead) continue;
+      if (u.dead || u.area === TRANSIT_AREA) continue;
       const def = this.def(u);
       const regen = (def.hpRegen ?? 0) + u.mods.regen + this.aura(u).regen;
       if (regen) u.hp = Math.min(u.maxHp, u.hp + regen * dt);
@@ -1053,7 +1063,28 @@ export class Game implements GameView {
       u.leaked = true;
     }
     this.events.push({ type: 'leak', unitId: u.id, player: owner.index });
-    this.moveToArena(u, this.arenaOf(owner.team), ARENA.entryX);
+    const arena = this.arenaOf(owner.team);
+    const delay = this.data.rules.leakDelayMs;
+    if (delay <= 0) return this.moveToArena(u, arena, ARENA.entryX);
+    // On the way to the king: still an attacker (the wave isn't over), but out of every area.
+    u.area = TRANSIT_AREA;
+    u.targetId = null;
+    this.transit.push({ unitId: u.id, arena, atMs: this.timeMs + delay });
+  }
+
+  /** Leaks whose walk is over enter their king's arena. */
+  private releaseLeaks(): void {
+    if (!this.transit.length) return;
+    const still: Transit[] = [];
+    for (const t of this.transit) {
+      if (t.atMs > this.timeMs) {
+        still.push(t);
+        continue;
+      }
+      const u = this.units.get(t.unitId);
+      if (u && !u.dead && u.area === TRANSIT_AREA) this.moveToArena(u, t.arena, ARENA.entryX);
+    }
+    this.transit = still;
   }
 
   private warpToKing(u: UnitState): void {
@@ -1074,7 +1105,7 @@ export class Game implements GameView {
    * unit that stands in range of its target (no pushback, as in the original).
    */
   private separate(): void {
-    const mobile = [...this.units.values()].filter((u) => !u.dead && this.def(u).moveSpeed > 0);
+    const mobile = [...this.units.values()].filter((u) => !u.dead && u.area !== TRANSIT_AREA && this.def(u).moveSpeed > 0);
     for (let i = 0; i < mobile.length; i++) {
       const a = mobile[i]!;
       for (let j = i + 1; j < mobile.length; j++) {

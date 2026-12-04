@@ -158,6 +158,7 @@ function buildData(): GameData {
       buildPerWaveMs: 1_000,
       maxFightMs: 300_000,
       spawnIntervalMs: 100,
+      leakDelayMs: 7000,
       sellRefund: 0.5,
       creepAggroRange: 500,
       creepHpMultiplier: 1.15,

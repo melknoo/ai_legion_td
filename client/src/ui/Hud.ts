@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { AURA_SHARE, MELEE_RANGE, describeAbility, rerollCost, type AuraStat, type GameView, type KingStat, type TeamId, type UnitDef, type UnitState } from '@legion/shared';
+import { AURA_SHARE, MELEE_RANGE, TRANSIT_AREA, describeAbility, rerollCost, type AuraStat, type GameView, type KingStat, type TeamId, type UnitDef, type UnitState } from '@legion/shared';
 import { DIR, UNIT_SPRITES, builderPortrait, spriteKey } from '../assets/manifest.ts';
 import { HUD_H, HUD_Y } from '../layout.ts';
 import { activeAuras, auraOn } from '../render/auras.ts';
@@ -808,7 +808,8 @@ export class Hud {
     const arenas: Record<number, TeamId> = { [g.arenaOf(0)]: 0, [g.arenaOf(1)]: 1 };
     for (const u of g.units.values()) {
       if (u.dead || (u.kind !== 'creep' && u.kind !== 'merc')) continue;
-      const team = g.isLane(u.area) ? g.players[u.area]?.team : arenas[u.area];
+      // Leaks on their way to the king still count for the side they attack.
+      const team = g.isLane(u.area) ? g.players[u.area]?.team : u.area === TRANSIT_AREA ? (u.team === 0 ? 1 : 0) : arenas[u.area];
       if (team !== undefined) count[team]++;
     }
     return count;

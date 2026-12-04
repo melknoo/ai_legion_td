@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { armorMultiplier } from './damage.ts';
 import { Game, type CampaignConfig, type GameEvent } from './game.ts';
 import { testData } from './testData.ts';
+import { TRANSIT_AREA } from './geometry.ts';
 import type { GameData, Rules } from './types.ts';
 import { STATUS, type AbilityDef } from './abilities.ts';
 
@@ -111,6 +112,31 @@ describe('waves', () => {
     expect(events.some((e) => e.type === 'warp' && aliceFighters.has(e.unitId))).toBe(true);
     // Leak damage carries over into the next wave.
     expect(king.hp).toBeLessThan(king.maxHp);
+  });
+
+  it('leaks walk out of sight for leakDelayMs before they reach the king', () => {
+    const g = newGame(withRules({ leakDelayMs: 3000 }));
+    defend(g, 0);
+    const kingArena = g.arenaOf(1);
+    let leakAt = -1;
+    let leakId = -1;
+    runUntil(g, (ev) => {
+      const leak = ev.find((e) => e.type === 'leak');
+      if (leak?.type === 'leak' && leakAt < 0) [leakAt, leakId] = [g.timeMs, leak.unitId];
+      return leakAt >= 0;
+    });
+    const creep = g.units.get(leakId)!;
+    expect(creep.area).toBe(TRANSIT_AREA);
+    // On the way it neither fights nor ends the wave.
+    runUntil(g, () => g.timeMs >= leakAt + 2900);
+    expect(creep.area).toBe(TRANSIT_AREA);
+    expect(g.phase).toBe('fight');
+    runUntil(g, () => g.timeMs >= leakAt + 3100);
+    expect(creep.area).toBe(kingArena);
+    // The rest of the wave still leaks and hurts the king.
+    runUntil(g, phaseIs('build'));
+    expect(g.players[1]!.leaks).toBe(6);
+    expect(g.king(1).hp).toBeLessThan(g.king(1).maxHp);
   });
 
   it('kings regenerate during the build phase, faster with regen upgrades', () => {
