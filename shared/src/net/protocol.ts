@@ -89,6 +89,7 @@ export const MODES = {
   ar: { name: 'ALL RANDOM', hint: 'BUILDERS ARE ROLLED AT START' },
   sd: { name: 'SINGLE DRAFT', hint: 'PICK ONE OF TWO RANDOM BUILDERS' },
   apr: { name: 'ALL PROPHET', hint: 'EVERYONE PLAYS THE PROPHET' },
+  aps: { name: 'PROPHET SHUFFLE', hint: 'NEW FIGHTERS AFTER EVERY WAVE' },
 } as const;
 export type ModeId = keyof typeof MODES;
 export const MODE_IDS = Object.keys(MODES) as ModeId[];
@@ -104,7 +105,12 @@ export function rollableBuilders(data: GameData): string[] {
 
 /** Modes that assign the builder instead of letting players pick. */
 export function modeLocksBuilder(mode: string): boolean {
-  return mode === 'ar' || mode === 'apr';
+  return mode === 'ar' || modeIsProphet(mode);
+}
+
+/** Modes that seat everyone as the Prophet (All Prophet, Prophet Shuffle). */
+export function modeIsProphet(mode: string): boolean {
+  return mode === 'apr' || mode === 'aps';
 }
 
 /** Lobby messages a client may send (message type -> payload). */

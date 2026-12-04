@@ -11,6 +11,7 @@ import {
   botCommands,
   chatText,
   encodeEvents,
+  modeIsProphet,
   modeLocksBuilder,
   playerName,
   rollBuilders,
@@ -292,6 +293,7 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
       seed: Math.floor(Math.random() * 2 ** 31),
       data: this.data,
       players: players.map((p, i) => ({ id: p.sessionId || `bot${i}`, name: p.name, team: p.team as TeamId, builder: p.builder })),
+      prophetShuffle: this.state.mode === 'aps',
     });
     this.state.status = 'playing';
     monitor.gameStarted(this.roomId, {
@@ -421,7 +423,7 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
   /** Single draft deals each slot a fresh offer, All Prophet seats everyone as Prophet; other modes clear the offer. */
   private applyMode(p: NetPlayer): void {
     p.offer.clear();
-    if (this.state.mode === 'apr') p.builder = PROPHET;
+    if (modeIsProphet(this.state.mode)) p.builder = PROPHET;
     if (this.state.mode !== 'sd') return;
     const offer = rollBuilders(rollableBuilders(this.data), DRAFT_SIZE, Math.random);
     for (const b of offer) p.offer.push(b);

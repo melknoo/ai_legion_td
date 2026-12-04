@@ -338,6 +338,29 @@ describe('legion content', () => {
     expect(g.apply({ type: 'reroll', player: 1 }).ok).toBe(false);
   });
 
+  it('prophet shuffle rolls a new roster after each wave; built fighters stay upgradable', async () => {
+    const { LEGION_DATA: d, PROPHET } = await import('../data/legion.ts');
+    const players = [{ id: 'a', name: 'A', team: 0 as const, builder: PROPHET }, { id: 'b', name: 'B', team: 1 as const, builder: 'grove' }];
+    const plain = new Game({ seed: 9, data: d, players });
+    const g = new Game({ seed: 9, data: d, players, prophetShuffle: true });
+    const p = g.players[0]!;
+    // The first roster is the same as in All Prophet.
+    expect(p.fighters).toEqual(plain.players[0]!.fighters);
+    const first = [...p.fighters];
+    const built = first.find((id) => d.units[id]!.upgradesTo?.length)!;
+    expect(g.apply({ type: 'build', player: 0, unit: built, col: 0, row: 4 }).ok).toBe(true);
+    expect(g.apply({ type: 'reroll', player: 0 }).ok).toBe(true);
+    runUntil(g, phaseIs('fight'));
+    runUntil(g, phaseIs('build'));
+    expect(p.fighters).not.toEqual(first);
+    expect(p.fighters.map((id) => d.units[id]!.tier)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(p.rerolls).toBe(0);
+    expect(g.players[1]!.fighters).toEqual(d.builders.grove!.fighters);
+    const unit = fightersOf(g, 0).find((u) => u.def === built)!;
+    p.gold = 10_000;
+    expect(g.apply({ type: 'upgrade', player: 0, unitId: unit.id, to: d.units[built]!.upgradesTo![0]! }).ok).toBe(true);
+  });
+
   it('bots play the prophet', async () => {
     const { LEGION_DATA: d, PROPHET } = await import('../data/legion.ts');
     const { botCommands } = await import('./bot.ts');

@@ -150,6 +150,8 @@ export class BattleScene extends Phaser.Scene {
   /** Touch on the battlefield until release; `panned` once it moved far enough to be a swipe. */
   private touchStart: { x: number; y: number; panned: boolean } | null = null;
   private leaksAtWaveStart: number[] = [];
+  /** The local Prophet's roster when the wave began (Prophet Shuffle rolls a new one after it). */
+  private rosterAtWaveStart = '';
   private lastPhase: string = 'build';
   /** Camera centre (field px) and until when manual panning overrides the auto camera. */
   private camX = LANE_PX.w - VIEW_FIELD_W / 2;
@@ -1190,6 +1192,7 @@ export class BattleScene extends Phaser.Scene {
         if (ev.phase === 'build' && prev !== 'fight') return; // after the arena: its own banner said it all
         if (ev.phase === 'fight') {
           this.leaksAtWaveStart = game.players.map((p) => p.leaks);
+          this.rosterAtWaveStart = game.players[this.me]!.fighters.join();
           sfx(this, 'wave');
           const wave = game.data.waves[ev.wave - 1]!;
           this.ui.showBanner([`WAVE ${ev.wave}`, `${wave.count}X ${game.data.units[wave.creep]!.name.toUpperCase()}`]);
@@ -1204,7 +1207,9 @@ export class BattleScene extends Phaser.Scene {
           this.ui.showSummary([{ text: `WAVE ${ev.wave - 1} CLEARED`, color: 0xfff080 }, ...rows]);
           // After a boss wave this build phase ends in the arena battle.
           const rules = game.data.rules;
+          const shuffled = this.isProphet() && this.rosterAtWaveStart !== '' && game.players[this.me]!.fighters.join() !== this.rosterAtWaveStart;
           if (rules.arenaWaves.includes(ev.wave - 1)) this.ui.showBanner([`ARENA BATTLE IN ${Math.round(rules.arenaBuildMs / 1000)}S`, 'BUILD UP FOR IT!'], 2500);
+          else if (shuffled) this.ui.showBanner(['NEW FIGHTERS!', 'THE PROPHET ROLLED AGAIN'], 1800);
         }
         return;
       }
@@ -1386,7 +1391,7 @@ export class BattleScene extends Phaser.Scene {
   }
 }
 
-/** Dev deep link: `?builder=grove&size=2&mode=ar` (ap, ar, sd, apr) starts a solo game directly. */
+/** Dev deep link: `?builder=grove&size=2&mode=ar` (ap, ar, sd, apr, aps) starts a solo game directly. */
 /** Dev aid: `?fast` shortens build phases for quick playtests. */
 function devData(data: GameData): GameData {
   if (!new URLSearchParams(location.search).has('fast')) return data;

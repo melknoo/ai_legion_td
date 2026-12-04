@@ -27,6 +27,8 @@ export interface GameConfig {
   data: GameData;
   /** Campaign node (PvE): team 0 only, a slice of the waves, optionally resumed from a snapshot. */
   campaign?: CampaignConfig;
+  /** Prophet Shuffle mode: every Prophet rolls a whole new roster after each wave. */
+  prophetShuffle?: boolean;
 }
 
 /** A placed fighter in a campaign snapshot: enough to rebuild it in a fresh game. */
@@ -238,10 +240,13 @@ export class Game implements GameView {
   private transit: Transit[] = [];
   /** Campaign node settings; null in the classic modes. */
   readonly campaign: CampaignConfig | null;
+  /** Prophet Shuffle: its own random stream, so the rest of the game rolls as in All Prophet. */
+  private readonly shuffleRng: Rng | null;
 
   constructor(config: GameConfig) {
     this.data = config.data;
     this.rng = new Rng(config.seed);
+    this.shuffleRng = config.prophetShuffle ? new Rng((config.seed ^ 0x9e3779b9) >>> 0) : null;
     const r = this.data.rules;
     this.players = config.players.map((p, index) => ({
       index,
@@ -446,8 +451,21 @@ export class Game implements GameView {
   }
 
   /** Prophet roster: one random base fighter per tier. */
-  private rollRoster(): string[] {
-    return [1, 2, 3, 4, 5, 6].flatMap((tier) => this.rng.pick(this.morphPool(tier)) ?? []);
+  private rollRoster(rng = this.rng): string[] {
+    return [1, 2, 3, 4, 5, 6].flatMap((tier) => rng.pick(this.morphPool(tier)) ?? []);
+  }
+
+  /**
+   * Prophet Shuffle: after each wave every Prophet gets a fresh roster and its rerolls back.
+   * Fighters already on the grid stay and can still be upgraded and sold.
+   */
+  private shuffleRosters(): void {
+    if (!this.shuffleRng) return;
+    for (const p of this.players) {
+      if (!this.data.builders[p.builder]?.random) continue;
+      p.fighters = this.rollRoster(this.shuffleRng);
+      p.rerolls = 0;
+    }
   }
 
   /** Prophets swap their whole roster for a fresh roll; each reroll costs more than the last. */
@@ -635,6 +653,7 @@ export class Game implements GameView {
     this.wave++;
     if (this.campaign && this.wave > this.campaign.lastWave) return this.gameOver(0);
     if (this.wave > this.data.waves.length) return this.finish();
+    this.shuffleRosters();
     this.startBuild(arena);
   }
 

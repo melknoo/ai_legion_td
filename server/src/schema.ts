@@ -64,7 +64,7 @@ export const NetState = schema(
     /** lobby | playing | over */
     status: t.string(),
     host: t.string(),
-    /** Builder selection mode: ap | ar | sd | apr. */
+    /** Builder selection mode: ap | ar | sd | apr | aps. */
     mode: t.string(),
     /** Game name shown in the game list and lobby. */
     title: t.string(),
