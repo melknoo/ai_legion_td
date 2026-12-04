@@ -69,6 +69,13 @@ const ATTACKER_SCALE = 0.75;
 /** Nova effects by ability name, else by the caster's attack type. */
 const NOVA_FX: Record<string, FxKey> = { Torrent: 'waterpillar', Shockwave: 'rockspike', 'Royal Stomp': 'rockspike', 'Plague Cloud': 'magic' };
 const GLOW_FX = new Set<FxKey>(['explosion', 'spark', 'magic', 'boost', 'thunder', 'cut', 'claw', 'clawdouble', 'cutdouble', 'slashcurved', 'spirit', 'holy']);
+/**
+ * The pack's effects come in very different sizes (rock spike 54x48 against a 16x16 unit): the big
+ * ones are drawn smaller so a fight stays readable. Call sites scale on top of this.
+ */
+const FX_SIZE: Partial<Record<FxKey, number>> = { rockspike: 0.55, boost: 0.6, water: 0.7, waterpillar: 0.7, explosion: 0.7, ice: 0.8, frost: 0.8, magic: 0.8, rock: 0.8 };
+/** Melee marks of creeps and sends: a swarm would otherwise bury what it is chewing on. */
+const SWARM_FX = 0.6;
 /** Pause between two hit flashes on the same unit. */
 const FLASH_GAP_MS = 250;
 /** Hit flash of the local player's own units. */
@@ -1043,7 +1050,7 @@ export class BattleScene extends Phaser.Scene {
         // doesn't bury what it is chewing on.
         const { impact, ...shot } = attackStyle(game.data, def);
         sfx(this, ranged ? SHOT_SOUND[shot.shot ?? 'arrow'] : (FX_SOUND[impact ?? 'cut'] ?? 'hit'));
-        if (!ranged) this.playFx(impact ?? 'cut', to.x, to.y - 6);
+        if (!ranged) this.playFx(impact ?? 'cut', to.x, to.y - 6, a.kind === 'fighter' ? 1 : SWARM_FX);
         else {
           // The sim deals the damage when the shot lands, so fly for exactly that long.
           const area = a.area;
@@ -1158,7 +1165,7 @@ export class BattleScene extends Phaser.Scene {
         } else if (ev.effect === 'heal') {
           this.playFx('boost', s.x, s.y - 10);
           sfx(this, 'heal');
-          this.fieldText(s.x, s.y - 20, `+${ev.amount}`, 0x70ff90);
+          this.fieldText(s.x, s.y - 20, `+${Math.round(ev.amount ?? 0)}`, 0x70ff90);
         } else if (ev.effect === 'nova') {
           this.novaFx(ev.unitId, s.x, s.y);
           sfx(this, 'nova');
@@ -1193,11 +1200,11 @@ export class BattleScene extends Phaser.Scene {
     const nova = [...(game.def(u).abilities ?? []), ...u.granted].find((a) => a.kind === 'nova');
     const key: FxKey = (nova && NOVA_FX[nova.name]) ?? (u.kind === 'king' ? 'rockspike' : NOVA_FX_BY_TYPE[game.def(u).attack.type]);
     const radius = (nova?.kind === 'nova' ? nova.radius : 300) * SCALE;
-    this.playFx(key, x, y - 10, 1.5);
-    for (let i = 0; i < 8; i++) {
-      const angle = (i / 8) * Math.PI * 2;
+    this.playFx(key, x, y - 10);
+    for (let i = 0; i < 6; i++) {
+      const angle = (i / 6) * Math.PI * 2;
       // The field is seen from the side: squash the ring vertically.
-      this.time.delayedCall(40 * i, () => this.playFx(key, x + Math.cos(angle) * radius * 0.8, y - 8 + Math.sin(angle) * radius * 0.4));
+      this.time.delayedCall(50 * i, () => this.playFx(key, x + Math.cos(angle) * radius * 0.8, y - 8 + Math.sin(angle) * radius * 0.4, 0.6));
     }
     this.shake(140, 0.004);
   }
@@ -1208,7 +1215,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private playFx(key: FxKey, x: number, y: number, scale = 1): void {
-    const fx = this.add.sprite(Math.round(x), Math.round(y), `fx-${key}`).setDepth(10000).setScale(scale);
+    const fx = this.add.sprite(Math.round(x), Math.round(y), `fx-${key}`).setDepth(10000).setScale(scale * (FX_SIZE[key] ?? 1));
     // Light effects glow additively; solid ones (smoke, rock, water, ice) would wash out into white blobs.
     // Glowing ones draw one layer up so each blend mode stays one batch.
     if (GLOW_FX.has(key)) fx.setBlendMode(Phaser.BlendModes.ADD).setDepth(10000.5);

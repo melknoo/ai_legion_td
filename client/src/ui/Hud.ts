@@ -89,9 +89,13 @@ export const HUD_GFX_DEPTH = 100;
 const QUEUE_GROUPS = 10;
 /** Lines the info panel body can hold. */
 const BODY_LINES = 4;
+/** Action buttons under a selected fighter: its upgrade choices, then Sell. */
+const ACTION_SLOTS = 5;
 /** King HP bars in the top bar; the next-wave button sits right of them. */
-const KING_BAR = { x: 280, w: 96 };
-/** Gold, lumber, income and food in the top bar, right of the wave counter. */
+const KING_BAR = { x: 304, w: 72 };
+/** MY / FOE (or KING) labels left of the king bars. */
+const KING_LABEL_X = 276;
+/** Gold, lumber, income and food in the top bar, right of the wave counter; wisps right of lumber. */
 const RES_X = 96;
 /** Gold/lumber gains within this window pop up as one "+N" at their counter. */
 const RES_POP_MS = 300;
@@ -146,7 +150,7 @@ export class Hud {
   };
   private readonly actions: SlotButton[];
   private actionTargets: ({ kind: 'upgrade'; to: string } | { kind: 'sell' })[] = [];
-  private readonly res: Record<'gold' | 'lumber' | 'income' | 'food', Phaser.GameObjects.BitmapText>;
+  private readonly res: Record<'gold' | 'lumber' | 'income' | 'food' | 'wisps', Phaser.GameObjects.BitmapText>;
   private portraitState = '';
   private readonly queueBox: Phaser.GameObjects.Image;
   private readonly queueLabel: Phaser.GameObjects.BitmapText;
@@ -169,8 +173,8 @@ export class Hud {
     this.topText = scene.add.bitmapText(8, 4, FONT, '').setLineSpacing(2);
     const myTeam = game.players[player]!.team;
     // Campaign: just your king (no foe side).
-    scene.add.bitmapText(252, game.pve ? 9 : 4, FONT, game.pve ? 'KING' : 'MY').setTint(teamColor(myTeam));
-    if (!game.pve) scene.add.bitmapText(252, 14, FONT, 'FOE').setTint(teamColor(myTeam === 0 ? 1 : 0));
+    scene.add.bitmapText(KING_LABEL_X, game.pve ? 9 : 4, FONT, game.pve ? 'KING' : 'MY').setTint(teamColor(myTeam));
+    if (!game.pve) scene.add.bitmapText(KING_LABEL_X, 14, FONT, 'FOE').setTint(teamColor(myTeam === 0 ? 1 : 0));
     this.kingBars = scene.add.graphics().setDepth(HUD_GFX_DEPTH);
     this.alive = [0, 1].map((row) => scene.add.bitmapText(474, 4 + row * 10, FONT, '').setOrigin(1, 0));
     // Next wave: hover shows it in the info panel, a click (or I) pins it there.
@@ -194,11 +198,13 @@ export class Hud {
     scene.add.image(RES_X, 5, 'icon-coin').setOrigin(0, 0);
     scene.add.image(RES_X + 54, 5, 'icon-log').setOrigin(0, 0);
     scene.add.image(RES_X + 54, 15, 'icon-food').setOrigin(0, 0);
+    scene.add.image(RES_X + 104, 5, 'icon-wisp').setOrigin(0, 0);
     this.res = {
       gold: scene.add.bitmapText(RES_X + 10, 4, FONT, ''),
       lumber: scene.add.bitmapText(RES_X + 64, 4, FONT, ''),
       income: scene.add.bitmapText(RES_X, 14, FONT, ''),
       food: scene.add.bitmapText(RES_X + 64, 14, FONT, ''),
+      wisps: scene.add.bitmapText(RES_X + 113, 4, FONT, ''),
     };
 
     // Command card: three tabs (1 BUILD, 2 SEND, 3 KING), then the 4x3 slots (QWER / ASDF / YXCV).
@@ -261,11 +267,12 @@ export class Hud {
     this.offense = new RichLine(scene, INFO_TX, HUD_Y + 32);
     this.matchup = new RichLine(scene, INFO.x + 4, HUD_Y + 43);
     this.infoBody = Array.from({ length: BODY_LINES }, () => new RichLine(scene, INFO.x + 4, HUD_Y + 52));
-    this.actions = Array.from({ length: 3 }, (_, i) =>
+    // Up to four upgrade choices (the elementarch has four) plus Sell.
+    this.actions = Array.from({ length: ACTION_SLOTS }, (_, i) =>
       new SlotButton(scene, {
-        x: INFO.x + 4 + i * 50,
+        x: INFO.x + 4 + i * 41,
         y: HUD_Y + 43,
-        w: 48,
+        w: 40,
         h: 31,
         iconY: 1,
         onClick: () => this.runAction(i),
@@ -381,6 +388,7 @@ export class Hud {
     this.res.lumber.setText(String(me.lumber));
     this.res.income.setText(`INC+${me.income}`);
     this.res.food.setText(`${g.foodUsed(this.player)}/${me.foodCap}`);
+    this.res.wisps.setText(`${me.workers}/${g.data.rules.maxWorkers}`);
     this.popRes('gold', me.gold);
     this.popRes('lumber', me.lumber);
 
@@ -670,7 +678,8 @@ export class Hud {
   private updateActions(unit: UnitState | undefined): void {
     this.actionTargets = [];
     if (unit) {
-      for (const to of this.game.def(unit).upgradesTo ?? []) this.actionTargets.push({ kind: 'upgrade', to });
+      const ups = (this.game.def(unit).upgradesTo ?? []).slice(0, ACTION_SLOTS - 1);
+      for (const to of ups) this.actionTargets.push({ kind: 'upgrade', to });
       this.actionTargets.push({ kind: 'sell' });
     }
     const me = this.game.players[this.player]!;
@@ -712,7 +721,9 @@ export class Hud {
     this.topText.setText(`${g.pve ? `WAVE ${g.wave}` : `WAVE ${g.wave}/${g.data.waves.length}`}\n${phase}`);
     const myTeam = g.players[this.player]!.team;
     const bars = this.kingBars.clear();
-    const attackers = this.attackersAlive();
+    // Waves: enemies left per side. Arena battle: each side's fighters still standing.
+    const arena = g.phase === 'arena';
+    const counts = arena ? this.arenaArmies() : this.attackersAlive();
     const teams: TeamId[] = g.pve ? [myTeam] : [myTeam, myTeam === 0 ? 1 : 0];
     teams.forEach((team, row) => {
       const k = g.king(team);
@@ -721,9 +732,11 @@ export class Hud {
       const y = g.pve ? 11 : 6 + row * 10;
       bars.fillStyle(0x000000, 0.7).fillRect(x, y, w, 5);
       bars.fillStyle(team === 0 ? 0x60a0ff : 0xff6060, 1).fillRect(x + 1, y + 1, Math.ceil((w - 2) * (k.hp / k.maxHp)), 3);
-      // Who clears the wave faster: enemies left on this team's lanes and at its king.
-      const n = attackers[team];
-      this.alive[row]!.setText(g.phase === 'build' ? '' : `${n}`).setTint(n ? 0xffffff : 0x80ff90).setY(g.pve ? 9 : 4 + row * 10);
+      // Who clears the wave faster: enemies left on this team's lanes and at its king. In the arena
+      // the count is the team's own army, in its colour.
+      const n = counts[team];
+      const tint = arena ? (team === 0 ? 0x90c0ff : 0xff9090) : n ? 0xffffff : 0x80ff90;
+      this.alive[row]!.setText(g.phase === 'build' ? '' : `${n}`).setTint(tint).setY(g.pve ? 9 : 4 + row * 10);
     });
     this.drawWaveButton();
   }
@@ -759,6 +772,15 @@ export class Hud {
     const t = this.scene.add.bitmapText(x, 30, FONT, `+${p.pending}`).setTint(RES_POP[kind].tint).setDepth(10);
     this.scene.tweens.add({ targets: t, y: 22, alpha: 0, duration: 900, ease: 'Quad.easeOut', onComplete: () => t.destroy() });
     p.pending = 0;
+  }
+
+  /** Fighters still standing per team in the arena battle (the sim's winner check counts the same). */
+  private arenaArmies(): Record<TeamId, number> {
+    const g = this.game;
+    const area = g.battleArena();
+    const count: Record<TeamId, number> = { 0: 0, 1: 0 };
+    for (const u of g.units.values()) if (u.area === area && !u.dead && u.kind === 'fighter') count[u.team]++;
+    return count;
   }
 
   /** Live creeps and sends per defending team, by the area they are in (lanes and king arenas). */

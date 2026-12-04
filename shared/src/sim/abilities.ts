@@ -49,7 +49,7 @@ export type EffectKind = 'crit' | 'heal' | 'nova' | 'stun' | 'splash';
 export const EFFECT_KINDS: readonly EffectKind[] = ['crit', 'heal', 'nova', 'stun', 'splash'];
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-const AURA_LABEL: Record<AuraStat, string> = { damage: 'DMG', armor: 'ARMOR', attackSpeed: 'SPEED', regen: 'REGEN' };
+const AURA_LABEL: Record<AuraStat, string> = { damage: 'DMG', armor: 'ARMOR', attackSpeed: 'ATK SPD', regen: 'REGEN' };
 
 /** Short HUD description (fits the 8 px info panel). */
 export function describeAbility(a: AbilityDef): string {
@@ -80,6 +80,6 @@ export function describeAbility(a: AbilityDef): string {
     case 'heal':
       return `HEAL ${a.amount}/${a.cooldownMs / 1000}S`;
     case 'nova':
-      return `NOVA ${a.damage}`;
+      return `NOVA ${a.damage}/${a.cooldownMs / 1000}S`;
   }
 }

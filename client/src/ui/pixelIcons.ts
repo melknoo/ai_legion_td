@@ -16,6 +16,11 @@ const PATTERNS: Record<string, { rows: string[]; palette: Record<string, string>
     rows: ['..bbb..', '.bmmmb.', '.bmlmb.', '.bmmmb.', '..bmb..', '...w...', '..w.w..'],
     palette: { b: '#6a2c18', m: '#c8683a', l: '#f0a070', w: '#f0ead8' },
   },
+  // Wisps (lumber workers): a glowing spirit with a trailing tail.
+  'icon-wisp': {
+    rows: ['..ccc..', '.cwwwc.', 'cwwlwwc', 'cwllwwc', '.cwwwc.', '..cc...', '.c.....'],
+    palette: { c: '#5ab8e8', w: '#c8f0ff', l: '#ffffff' },
+  },
   // King upgrades tab.
   'icon-crown': {
     rows: ['.......', 'y..y..y', 'yy.y.yy', 'yyyyyyy', 'ydyrydy', 'yyyyyyy', '.......'],
