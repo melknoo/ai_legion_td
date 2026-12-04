@@ -71,7 +71,14 @@ export type AbilityEffect =
   /** Heals the most hurt ally in `radius` by up to `amount` every `cooldownMs`. */
   | { kind: 'heal'; amount: number; radius: number; cooldownMs: number }
   /** Damages every enemy in `radius` every `cooldownMs` while enemies are near. */
-  | { kind: 'nova'; damage: number; radius: number; cooldownMs: number };
+  | { kind: 'nova'; damage: number; radius: number; cooldownMs: number }
+  /**
+   * Calls `count` helpers (`unit`: a def outside every builder) next to the caster once an enemy
+   * comes within `radius`: once per wave, or every `cooldownMs`. They fight for the caster's owner
+   * and are gone after `durationMs` (if set), when they die and when the wave ends. `max` caps how
+   * many of this caster's helpers stand at once. `label` names them in the HUD.
+   */
+  | { kind: 'summon'; unit: string; count: number; radius: number; label: string; cooldownMs?: number; durationMs?: number; max?: number };
 
 export type AbilityDef = AbilityEffect & { name: string };
 
@@ -91,8 +98,8 @@ export interface Buff {
 export const STATUS = { stunned: 1, slowed: 2, poisoned: 4, armorBroken: 8 } as const;
 
 /** Visual events for ability procs. */
-export type EffectKind = 'crit' | 'heal' | 'nova' | 'stun' | 'splash';
-export const EFFECT_KINDS: readonly EffectKind[] = ['crit', 'heal', 'nova', 'stun', 'splash'];
+export type EffectKind = 'crit' | 'heal' | 'nova' | 'stun' | 'splash' | 'summon';
+export const EFFECT_KINDS: readonly EffectKind[] = ['crit', 'heal', 'nova', 'stun', 'splash', 'summon'];
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const AURA_LABEL: Record<AuraStat, string> = { damage: 'DMG', armor: 'ARMOR', attackSpeed: 'ATK SPD', regen: 'REGEN', thorns: 'THORNS' };
@@ -129,5 +136,7 @@ export function describeAbility(a: AbilityDef): string {
       return `HEAL ${a.amount}/${a.cooldownMs / 1000}S`;
     case 'nova':
       return `NOVA ${a.damage}/${a.cooldownMs / 1000}S`;
+    case 'summon':
+      return `SUMMON ${a.count > 1 ? `${a.count} ` : ''}${a.label}${a.cooldownMs ? `/${a.cooldownMs / 1000}S` : ''}`;
   }
 }

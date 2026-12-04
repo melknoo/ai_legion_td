@@ -664,6 +664,78 @@ describe('legion abilities', () => {
     const { LEGION_DATA } = await import('../data/legion.ts');
     for (const id of Object.keys(FIGHTER_ABILITIES)) expect(LEGION_DATA.units[id]?.abilities?.length).toBeGreaterThan(0);
   });
+
+  it('summon helpers that exist and that no builder can build', async () => {
+    const { LEGION_DATA: d } = await import('../data/legion.ts');
+    const buildable = new Set(Object.values(d.builders).flatMap((b) => b.fighters));
+    const summons = Object.values(d.units).flatMap((u) => (u.abilities ?? []).filter((a) => a.kind === 'summon'));
+    expect(summons.length).toBeGreaterThanOrEqual(7);
+    for (const a of summons) {
+      if (a.kind !== 'summon') continue;
+      const helper = d.units[a.unit];
+      expect(helper, a.unit).toBeDefined();
+      expect(buildable.has(a.unit)).toBe(false);
+      expect(helper!.tier ?? helper!.goldCost ?? helper!.food).toBeUndefined();
+    }
+  });
+});
+
+describe('summons', () => {
+  function withSummoner(summon: Partial<Extract<AbilityDef, { kind: 'summon' }>> = {}) {
+    const data = testData();
+    data.units.imp = {
+      id: 'imp', name: 'Imp', hp: 100, armor: 0, armorType: 'light', moveSpeed: 270, radius: 14,
+      attack: { damage: [30, 30], cooldownMs: 500, range: 90, type: 'normal' },
+    };
+    data.units.archer = { ...data.units.archer!, abilities: [{ name: 'Call', kind: 'summon', unit: 'imp', count: 2, radius: 2000, label: 'IMPS', ...summon }] };
+    const g = newGame(data);
+    g.apply({ type: 'build', player: 0, unit: 'archer', col: 0, row: 4 });
+    return g;
+  }
+  const helpers = (g: Game) => [...g.units.values()].filter((u) => u.summoner !== undefined);
+
+  it('call their helpers once per wave; the helpers fight for the owner and vanish at wave end', () => {
+    const g = withSummoner();
+    const archer = fightersOf(g, 0)[0]!;
+    const events = runUntil(g, () => helpers(g).length > 0);
+    expect(events.filter((e) => e.type === 'effect' && e.effect === 'summon')).toHaveLength(2);
+    for (const h of helpers(g)) expect([h.kind, h.owner, h.team, h.summoner, h.area]).toEqual(['fighter', 0, 0, archer.id, archer.area]);
+    // No second call in the same wave, even after the helpers fell.
+    const fight = runUntil(g, phaseIs('build'));
+    expect(fight.filter((e) => e.type === 'effect' && e.effect === 'summon')).toHaveLength(0);
+    expect(fight.some((e) => e.type === 'gold' && e.reason === 'bounty' && e.player === 0)).toBe(true);
+    // Gone after the wave, not revived on the grid; food untouched.
+    expect(helpers(g)).toHaveLength(0);
+    expect(fightersOf(g, 0)).toHaveLength(1);
+    expect(g.foodUsed(0)).toBe(0);
+    // The next wave calls them again.
+    runUntil(g, phaseIs('fight'));
+    runUntil(g, () => helpers(g).length > 0);
+    expect(helpers(g)).toHaveLength(2);
+  });
+
+  it('respect cooldown, cap and lifetime', () => {
+    const g = withSummoner({ count: 1, cooldownMs: 1000, durationMs: 1500, max: 1 });
+    runUntil(g, () => helpers(g).length > 0);
+    const first = helpers(g)[0]!;
+    const born = g.timeMs;
+    // The cap holds while it stands; it leaves when its time is up, then the next one comes.
+    runUntil(g, () => !g.units.has(first.id) || g.phase !== 'fight');
+    expect(g.timeMs - born).toBeLessThanOrEqual(1500);
+    expect(helpers(g).length).toBeLessThanOrEqual(1);
+    runUntil(g, () => helpers(g).length > 0 || g.phase !== 'fight');
+    if (g.phase === 'fight') expect(helpers(g)[0]!.id).not.toBe(first.id);
+  });
+
+  it('replay identically', () => {
+    const play = () => {
+      const g = withSummoner({ cooldownMs: 2000, durationMs: 3000, max: 3 });
+      defend(g, 1);
+      runUntil(g, phaseIs('build'));
+      return JSON.stringify([...g.units.values()]) + g.timeMs;
+    };
+    expect(play()).toBe(play());
+  });
 });
 
 describe('campaign nodes (PvE)', () => {

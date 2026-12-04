@@ -144,6 +144,10 @@ export interface UnitState {
   granted: AbilityDef[];
   /** STATUS bit flags of active debuffs. */
   status: number;
+  /** Summoned helpers: the caster's id (only set on them). They vanish at death and wave end. */
+  summoner?: number;
+  /** Summoned helpers with a lifetime: when they vanish. */
+  expiresAtMs?: number;
 }
 
 export type Command =
@@ -629,7 +633,7 @@ export class Game implements GameView {
   private endFight(): void {
     const r = this.data.rules;
     for (const u of [...this.units.values()]) {
-      if (u.kind === 'creep' || u.kind === 'merc') this.remove(u);
+      if (u.kind === 'creep' || u.kind === 'merc' || u.summoner !== undefined) this.remove(u);
     }
     this.transit = [];
     this.restoreUnits();
@@ -724,6 +728,7 @@ export class Game implements GameView {
     this.landShots();
     for (const u of [...this.units.values()]) {
       if (u.dead || u.area !== area) continue;
+      if (this.expired(u)) continue;
       u.cooldownMs = Math.max(0, u.cooldownMs - TICK_MS);
       this.tickBuffs(u);
       if (u.dead || this.isStunned(u)) continue;
@@ -743,6 +748,7 @@ export class Game implements GameView {
       this.events.push({ type: 'gold', player: p.index, amount: gold, reason: 'bonus' });
     }
     this.events.push({ type: 'arenaEnd', winner, gold });
+    for (const u of [...this.units.values()]) if (u.summoner !== undefined) this.remove(u);
     this.restoreUnits();
     this.startBuild();
   }
@@ -782,6 +788,7 @@ export class Game implements GameView {
     this.landShots();
     for (const u of [...this.units.values()]) {
       if (u.dead || u.area === TRANSIT_AREA) continue;
+      if (this.expired(u)) continue;
       const def = this.def(u);
       const regen = (def.hpRegen ?? 0) + u.mods.regen + this.aura(u).regen;
       if (regen) u.hp = Math.min(u.maxHp, u.hp + regen * dt);
@@ -1045,8 +1052,15 @@ export class Game implements GameView {
   /** Cooldown abilities: heal the most hurt ally, or blast nearby enemies. */
   private useActives(u: UnitState): void {
     this.abilitiesOf(u).forEach((a, i) => {
-      if ((a.kind !== 'heal' && a.kind !== 'nova') || (u.readyAt[i] ?? 0) > this.timeMs) return;
+      if ((a.kind !== 'heal' && a.kind !== 'nova' && a.kind !== 'summon') || (u.readyAt[i] ?? 0) > this.timeMs) return;
       const near = [...this.units.values()].filter((o) => !o.dead && o.area === u.area && Math.hypot(o.x - u.x, o.y - u.y) <= a.radius);
+      if (a.kind === 'summon') {
+        if (!near.some((o) => o.team !== u.team)) return;
+        this.summon(u, a);
+        // Without a cooldown: once per wave (readyAt is cleared when the units are restored).
+        u.readyAt[i] = a.cooldownMs ? this.timeMs + a.cooldownMs : Infinity;
+        return;
+      }
       if (a.kind === 'heal') {
         const ally = near.filter((o) => o.team === u.team && o.maxHp - o.hp >= a.amount * 0.3).sort((p, q) => q.maxHp - q.hp - (p.maxHp - p.hp))[0];
         if (!ally) return;
@@ -1063,6 +1077,30 @@ export class Game implements GameView {
     });
   }
 
+  /** Helpers appear around the caster, up to the ability's cap of living ones. */
+  private summon(caster: UnitState, a: Extract<AbilityDef, { kind: 'summon' }>): void {
+    let room = a.count;
+    if (a.max !== undefined) {
+      let alive = 0;
+      for (const o of this.units.values()) if (o.summoner === caster.id && !o.dead) alive++;
+      room = Math.min(room, a.max - alive);
+    }
+    for (let k = 0; k < room; k++) {
+      const h = this.spawn(a.unit, 'fighter', caster.owner, caster.team, caster.area, caster.x + this.rng.range(-40, 40), caster.y + this.rng.range(-40, 40));
+      h.summoner = caster.id;
+      if (a.durationMs) h.expiresAtMs = this.timeMs + a.durationMs;
+      this.effect('summon', h.id, h, 0);
+    }
+  }
+
+  /** A summoned helper whose time is up vanishes (in a puff, like it came). */
+  private expired(u: UnitState): boolean {
+    if (u.expiresAtMs === undefined || this.timeMs < u.expiresAtMs) return false;
+    this.effect('summon', u.id, u, 0);
+    this.remove(u);
+    return true;
+  }
+
   private effect(effect: EffectKind, unitId: number, at: { area: number; x: number; y: number }, amount: number): void {
     this.events.push({ type: 'effect', effect, unitId, area: at.area, x: at.x, y: at.y, amount });
   }
@@ -1072,6 +1110,8 @@ export class Game implements GameView {
     u.dead = true;
     this.events.push({ type: 'death', unitId: u.id, killerId: killer?.id ?? null, area: u.area, x: u.x, y: u.y });
     if (u.kind === 'king') return this.gameOver(u.team === 0 ? 1 : 0);
+    // Summoned helpers leave no body.
+    if (u.summoner !== undefined) return this.remove(u);
     if (!this.isAttacker(u)) return;
     // Bounty goes to the fighter's owner, wherever the kill happened. King kills and the finale pay nothing.
     const receiver = killer?.kind === 'fighter' ? this.players[killer.owner] : undefined;

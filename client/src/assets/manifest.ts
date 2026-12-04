@@ -77,7 +77,18 @@ const EGG_SPRITES: Record<string, SpriteSpec> = Object.fromEntries(
   [0, 40, 100, 180, 260, 320].map((hue, i) => [`chimera-egg-${i + 1}`, c(i % 2 ? 'EggGirl' : 'EggBoy', hue ? { hue } : {})]),
 );
 
-export const UNIT_SPRITES: Record<string, SpriteSpec> = { ...FIGHTER_SPRITES, ...CREEP_SPRITES, ...SEND_SPRITES, ...EGG_SPRITES };
+/** Helpers fighters summon mid-fight (shared/src/data/summons.ts): palette variants, a bit smaller. */
+const SUMMON_SPRITES: Record<string, SpriteSpec> = {
+  'dusk-shade': c('NinjaDark', { hue: 260, scale: 0.85 }),
+  'void-spawn': c('SkeletonDemon', { hue: 280, scale: 0.9 }),
+  'ink-deckhand': c('Villager4', { hue: 200, scale: 0.85 }),
+  'field-turret': c('RobotCamouflage', { scale: 0.85 }),
+  'gatling-nest': c('RobotGrey', { hue: 30, scale: 0.9 }),
+  'twin-phantom': { ...FIGHTER_SPRITES.twinfeint!, hue: 190, scale: 0.9 },
+  'magma-spawn': m('Flam'),
+};
+
+export const UNIT_SPRITES: Record<string, SpriteSpec> = { ...FIGHTER_SPRITES, ...CREEP_SPRITES, ...SEND_SPRITES, ...EGG_SPRITES, ...SUMMON_SPRITES };
 
 /** Hand-picked portrait units for builders in menus; others show their tier-6 fighter. */
 const BUILDER_PORTRAIT: Record<string, string> = {

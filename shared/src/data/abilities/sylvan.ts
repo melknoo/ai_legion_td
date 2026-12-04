@@ -7,7 +7,7 @@ export const SYLVAN_ABILITIES: Record<string, AbilityDef[]> = {
   // Bouncing glaives.
   glaivedancer: [{ name: 'Ricochet Glaive', kind: 'multishot', targets: 2, ratio: 0.6 }],
   // Illusion that deals 50% damage.
-  twinfeint: [{ name: 'Twin Phantom', kind: 'multishot', targets: 1, ratio: 0.5 }],
+  twinfeint: [{ name: 'Twin Phantom', kind: 'summon', unit: 'twin-phantom', count: 1, radius: 500, label: 'TWIN' }],
   // Lightning that bounces up to 5 times, 100 damage on the first target.
   oakseer: [{ name: 'Thunder Root', kind: 'multishot', targets: 3, ratio: 0.4 }],
   // Armor -6 for 5 s.

@@ -1231,6 +1231,10 @@ export class BattleScene extends Phaser.Scene {
         } else if (ev.effect === 'nova') {
           this.novaFx(ev.unitId, s.x, s.y);
           sfx(this, 'nova');
+        } else if (ev.effect === 'summon') {
+          // A summoned helper appears (or its time is up) in a puff.
+          this.playFx('smoke', s.x, s.y - 8, 0.8);
+          sfx(this, 'magic', 0.6);
         } else {
           this.playFx('explosion', s.x, s.y - 6, 0.6);
           sfx(this, 'explosion', 0.7);

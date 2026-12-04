@@ -609,7 +609,9 @@ export class Hud {
     const role =
       u.kind === 'king' ? 'KING' : u.kind === 'merc' ? 'SEND' : u.kind === 'creep' ? 'CREEP' : u.owner === this.player ? 'YOURS' : owner?.name.toUpperCase() ?? '';
     const refund = u.fresh ? u.invested : Math.floor(u.invested * g.data.rules.sellRefund);
-    const note = u.leaked ? 'LEAKED!' : u.kind === 'fighter' && u.owner === this.player && g.phase !== 'build' ? `SELL {coin}${refund} LATER` : '';
+    // Summoned helpers have no grid cell: they leave at the end of the wave.
+    const summoned = u.kind === 'fighter' && !u.cell;
+    const note = u.leaked ? 'LEAKED!' : summoned ? 'SUMMONED: GONE AFTER\nTHE WAVE' : u.kind === 'fighter' && u.owner === this.player && g.phase !== 'build' ? `SELL {coin}${refund} LATER` : '';
     const compare: Role = u.kind === 'fighter' ? 'fighter' : u.kind === 'king' ? 'none' : 'attacker';
     this.showUnit(u.def, `${role} ${Math.ceil(u.hp)}/${u.maxHp}`, compare, note, u);
   }

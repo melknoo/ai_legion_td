@@ -8,8 +8,8 @@ export const CORSAIR_ABILITIES: Record<string, AbilityDef[]> = {
     { name: 'Molten Deck', kind: 'aura', stat: 'regen', amount: 12, radius: 180 },
     { name: 'Cinder Slam', kind: 'splash', radius: 110, ratio: 0.15 },
   ],
-  // Spawned crew on first contact: extra hits.
-  inkspitter: [{ name: 'Ink Volley', kind: 'multishot', targets: 2, ratio: 0.35 }],
+  // Spawned crew on first contact.
+  inkspitter: [{ name: 'All Hands', kind: 'summon', unit: 'ink-deckhand', count: 2, radius: 650, label: 'CREW' }],
   // Stronger crew plus a pulling hook on the priciest enemy.
   'tide-horror': [
     { name: 'Tentacle Lash', kind: 'multishot', targets: 2, ratio: 0.5 },

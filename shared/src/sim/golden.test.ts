@@ -40,6 +40,6 @@ describe('classic golden games', () => {
   it('a long 1v1 through the wave-10 arena replays identically', () => {
     // Bots rarely survive to the arena: tough kings keep the game going past wave 10.
     const data = { ...LEGION_DATA, units: { ...LEGION_DATA.units, king: { ...LEGION_DATA.units.king!, hp: 1e7 } } };
-    expect(playClassic(5, [seat(0, 0, 'forge'), seat(1, 1, 'sylvan')], 12, data)).toBe('13/1506500/7cefa755');
+    expect(playClassic(5, [seat(0, 0, 'forge'), seat(1, 1, 'sylvan')], 12, data)).toBe('13/1391750/fa649475');
   });
 });

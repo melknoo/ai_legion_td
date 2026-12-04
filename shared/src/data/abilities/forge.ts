@@ -12,11 +12,11 @@ export const FORGE_ABILITIES: Record<string, AbilityDef[]> = {
   // 2.25x critical strikes.
   cragshot: [{ name: 'Hawk Sight', kind: 'crit', chance: 0.1, multiplier: 2.25 }],
   'highpeak-ace': [{ name: 'Dead Aim', kind: 'crit', chance: 0.15, multiplier: 2.25 }],
-  // Builds a temporary turret: extra hits.
-  'bolt-tinker': [{ name: 'Field Turret', kind: 'multishot', targets: 1, ratio: 0.5 }],
+  // Builds a temporary turret.
+  'bolt-tinker': [{ name: 'Field Turret', kind: 'summon', unit: 'field-turret', count: 1, radius: 500, label: 'TURRET', cooldownMs: 20000, durationMs: 15000, max: 1 }],
   // Gatling gun plus buffing the strongest nearby ally.
   hearthsmith: [
-    { name: 'Gatling Nest', kind: 'multishot', targets: 2, ratio: 0.4 },
+    { name: 'Gatling Nest', kind: 'summon', unit: 'gatling-nest', count: 1, radius: 550, label: 'GATLING' },
     { name: 'Forge Blessing', kind: 'aura', stat: 'damage', amount: 0.1, radius: 300 },
   ],
   // Gains 10 HP per attack.
