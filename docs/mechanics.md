@@ -68,11 +68,13 @@ Fürs MVP werden 3–4 Builder komplett umgesetzt. Die übrigen Rassen kommen in
 
 - 2 Teams (West/Ost) mit je 1–4 Spielern. Jeder Spieler hat eine eigene Lane, jedes Team einen King.
 - **Build-Phase:** 80 s vor Welle 1, danach `40 + ⌊n/2⌋` s vor Welle n. Bauen, Upgraden und Verkaufen geht nur hier.
+  - **READY** (Taste `L` oder der Wellenzähler oben links): solo startet die Welle sofort, online, sobald alle verbundenen Menschen bereit sind (Bots und getrennte Sitze zählen als bereit). Eigene Ergänzung; die Kampagne hat dafür den GO-Tab.
 - **Kampfphase:** Gebaute Kämpfer werden zu Einheiten (KI-gesteuert, nicht kontrollierbar), die Welle spawnt pro Lane.
   - Ohne Zeitlimit: Sie endet erst, wenn auf **beiden** Seiten alle Creeps und Sends tot sind.
   - Am Ende kommen alle Kämpfer unbeschädigt an ihren Bauplatz zurück. Verluste während der Welle haben keine Folgen.
   - Ist die eigene Lane leer, laufen die Kämpfer zum Lane-Ende und werden zum King gewarpt, um ihn zu verteidigen.
   - Hat eine Lane keine Kämpfer mehr, laufen ihre Creeps direkt zum King.
+  - **Weg zum King:** Ein Leak ist 7 s unterwegs (`leakDelayMs`, unsichtbar, kämpft nicht), bevor er in der King-Arena auftaucht. So kämpft er nicht schon gegen den King, während andere Lanes noch ihre Welle haben. Leak-Zähler und „LEAK!“ zählen sofort.
 - **Verkaufen:** 100 %, wenn der Kämpfer in dieser Build-Phase gebaut wurde, sonst 50 % des investierten Golds.
 - **Arena** nach Welle 10 und 20: Nach dem Boss gibt es erst eine 30-s-Bauphase („ARENA 30s“, Bauen und Upgraden wie sonst), dann kämpfen die Armeen beider Teams gegeneinander, das Siegerteam bekommt `Welle·10` Gold pro Spieler. Kein Einfluss auf King-HP. Danach die normale Bauphase vor Welle 11 bzw. 21. Sends, die vor der Arena gekauft wurden, kommen wie gewohnt mit der nächsten Welle (im Original kämpfen sie in der Arena mit).
 - **Welle 31 (Finale):** endlose „Legion Lords“, das Intervall schrumpft, bis ein King fällt.
@@ -139,10 +141,13 @@ Rüstungsformel: WC3-Standard, Faktor 0,06. Der King (Rüstungstyp „Hero“) n
 
 ## 10. MVP-Umfang und Abweichungen
 
-- **Umgesetzt:** alle Builder (umbenannt), Wellen 1–30 plus Finale, Wisps/Holz, Sends aller Stufen (auch in der Build-Phase), King-Upgrades und -Fähigkeiten, Leaks, Arena, Food/Farmen, Fähigkeiten (12 Effekt-Bausteine, Werte angenähert).
+- **Umgesetzt:** alle Builder (umbenannt), Wellen 1–30 plus Finale, Wisps/Holz, Sends aller Stufen (auch in der Build-Phase), King-Upgrades und -Fähigkeiten, Leaks, Arena, Food/Farmen, Fähigkeiten (13 Effekt-Bausteine, Werte angenähert).
+- **Auren:** wirken auf Verbündete (oder als Debuff auf Gegner) im Radius und addieren sich. „SPEED“ war immer Angriffstempo, heißt jetzt `ATK SPD`; Laufen bremst nur der Slow-Debuff. Neu ist die Thorns-Aura: Verbündete werfen einen Anteil des Nahkampfschadens zurück (Chillcaster 6 %, Rimeseer 10 %, wie im Original als Aura). Betroffene Einheiten tragen farbige Punkte über dem HP-Balken, das Infopanel listet die Summe.
+- **Beschwörungen:** Dusk Envoy, Nullshade, Inkspitter, Bolt Tinker, Hearthsmith, Twinfeint und Ashstorm Khan rufen Helfer (`shared/src/data/summons.ts`), sobald ein Gegner nahe ist: einmal pro Welle, das Feldgeschütz alle 20 s für 15 s. Helfer kämpfen für den Besitzer (Bounty an ihn), brauchen kein Food und verschwinden beim Tod und am Wellenende.
+- **Zweite Upgrade-Stufe (Pilot Clockwork):** Jede Clockwork-Endstufe hat eine weitere Stufe (`shared/src/data/ascended.ts`, z. B. Gearknight → Cog Templar). Kosten ≈ bisher investiertes Gold, HP und Schaden ×1,85, +1 Rüstung, +1 Food. Eigene Ergänzung: Im Original enden 101 von 108 Basis-Kämpfern nach einer Stufe.
 - **Chimera (Hybrid):** sechs Eier (Tier 1–6, Originalpreise), jedes schlüpft beim Bauen zu einem zufälligen Kämpfer gleicher Stufe eines anderen Builders.
 - **Bosse (Welle 10/20/30):** Stuns und Slows halten nur ¼ so lang („reduced greatly on bosses“). Torrent (W20) und Shockwave (W30, 100 Schaden wie im Original) als Nova.
 - **Prophet:** baut aus allen Rassen, bekommt aber pro Spieler je Tier T1–T6 einen zufälligen Basis-Kämpfer (wie im Original 3.47). Bis zu 7 Rerolls des ganzen Rosters; der n-te kostet n × 40 Gold und Holz (Original n × 50). In AP wählbar, nicht in AR/SD.
-- **Modi:** All Pick, All Random, Single Draft und All Prophet (alle spielen Prophet; Original `-ph`). „Prophet Randomize“ (jede Runde neue Türme) fehlt noch.
+- **Modi:** All Pick, All Random, Single Draft, All Prophet (alle spielen Prophet; Original `-ph`) und Prophet Shuffle (alle spielen Prophet, nach jeder Welle ein neuer Roster samt frischen Rerolls; gebaute Kämpfer bleiben und lassen sich weiter upgraden).
 - **Später:** Leak-Bounty-Faktor, Teamgrößen-Ausgleich. Der Builder „Pharaoh“ ist im Original unfertig (4 Einheiten ohne Fähigkeiten) und fehlt bewusst.
 - **Bewusst ignoriert:** Die 3.44-Map von Epicwar enthält eingeschleusten Cheat-Code (`hke_*`, `SaiYaren`/`Tuan_kaiQi`). Der ist nicht Teil des Spiels.
