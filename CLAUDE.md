@@ -44,6 +44,7 @@ Personal browser remake of the WC3 map *Legion TD Mega*: online multiplayer, sid
 `npm test` (Vitest, sim) and `npm run typecheck` must stay clean; check visual changes in the browser (no console errors).
 
 ## Open
+- Handoff (current state, next steps, setup on a new machine): `docs/handoff.md`.
 - Long-term themes (standalone, roguelike campaign, mobile app, Steam): `docs/roadmap.md`.
 - Balance: bots leak a lot around waves 5–10 even with roughly the original recommended army value; bot-vs-bot games end around wave 10. Unclear whether the sim is harder than the original or the bot builds badly – needs the owner's feel from playing.
 - External VFX packs (candidate: Foozle "Pixel Magic Effects", CC0) – waiting for the owner's OK.
