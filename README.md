@@ -31,7 +31,15 @@ npm run typecheck
 - Dev options: `?fast` (short build phases), `?timeout` (setTimeout game loop for throttled/background windows), `?showcase` (bots only, 9:16 canvas and clip recording for Shorts, parameters in `docs/shorts.md`), `?auto` (a bot plays your seat in a normal solo game with HUD; `seed`/`wave` as in showcase, for screenshots and promo clips; also in campaign battles), `?campaign` (opens the campaign; `&builder=x&seed=n` starts a run at once).
 - Server smoke test: `cd server && npx tsx scripts/smoke.ts` (with the server running).
 
-Controls (everything also works with the mouse via the HUD):
+## The Last Watch
+
+Choose **Campaign → Start the Last Watch** for a six-wave story chapter. Place Pip with your 25 gold, then press GO when ready. Each wave pays a fixed reward. After wave three, save the forge or the watchpost. From wave four, select a fighter and then an empty tile to reposition for free. Before facing Bellbreaker, select Pip to promote him.
+
+The game saves between waves and at the rescue. Leaving a fight restarts that wave. Losing the gate costs a barricade, and losing the third ends the chapter. Victory unlocks **Free Run** with builder selection and the original branching map. See [the campaign notes](docs/campaign.md).
+
+## Controls
+
+The HUD also supports mouse controls.
 - Command card `Q W E R` / `A S D F` / `Y X C V` (`Z` works for `Y` on QWERTY) or click a portrait: arm a fighter / send a merc; click a tile to place one, hold `Shift` to place several
 - The command card has three tabs on its left: `1` BUILD (fighters for gold), `2` SEND (sends for lumber; `2` again, a click on the open tab or `N` turns the page) and `3` KING (wisp, farm and the king's HP/attack/regen upgrades). Sends work in the build phase too; each build phase opens on BUILD, each wave on SEND
 - Prophet (or the All Prophet / Prophet Shuffle modes): one random fighter per tier; `V` rerolls them (7 times, rising gold and lumber cost)

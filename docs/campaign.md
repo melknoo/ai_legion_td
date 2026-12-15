@@ -2,7 +2,25 @@
 
 Design-Dokument für den neuen Modus. Kurzfassung in [roadmap.md](roadmap.md), Spielregeln in [mechanics.md](mechanics.md).
 
-## Stand (5. Nov 2026): M0 + M1 umgesetzt
+## Kapitel I – The Last Watch
+
+Der normale Einstieg über CAMPAIGN führt zuerst ins Grenzdorf. Die Story ist ein eigenes Kapitel mit sechs einzeln gespeicherten Wellen. Ein Sieg schaltet FREE RUN mit der bisherigen Builderwahl und Aktkarte frei. Spielstände der bisherigen Kampagne bleiben spielbar. Die folgenden älteren Designabschnitte beschreiben den freien Modus und die längerfristige Planung.
+
+| Welle | Gegner | Lohn und Fortschritt |
+|---|---|---|
+| 1 | 4 Shellbacks | 60 Gold und Rifler im Baumenü |
+| 2 | 8 Bog Gobblers | 60 Gold |
+| 3 | 8 Dune Stingers | Schmiede retten und Pip zum Gearknight befördern oder den Wachposten retten und Vale mit Schadensaura gewinnen |
+| 4 | 12 Spinehogs | 85 Gold. Ab dieser Bauphase dürfen Truppen kostenlos umgestellt werden. |
+| 5 | 16 Gale Hawks | 125 Gold für die letzte Vorbereitung im Dorf |
+| 6 | Bellbreaker | Ein Golem mit Flächenschaden. Je nach Rettung kann Pip vor dem Kampf Gearknight oder Cog Templar werden. |
+
+- Start mit 25 Gold und einem Cogling. Jede Bauphase wartet auf GO und stoppt die Simulationszeit. Es gibt keine Kopfgelder, passives Einkommen, Arbeiter, Farmen, Königsupgrades oder Drafts.
+- Die Lebenspunkte des Torwächters bleiben zwischen den Wellen erhalten. Fällt das Tor, kostet das eine von drei Barrikaden. Die Welle beginnt mit der vorherigen Truppe, ihrem Gold und einem erholten Torwächter erneut. Die dritte Niederlage beendet den Durchlauf.
+- Die Regeln stehen in `shared/src/campaign/watch.ts` und `run.ts`. Die Tests in `watch.test.ts` spielen beide Wege durch. Dialoge und Dorf liegen in `client/src/campaign/CampaignScene.ts` und `village.ts`. Die Freischaltung wird lokal unter `legion.campaign.watch.cleared` gespeichert.
+- Der Direktstart mit `?campaign&builder=clockwork&seed=7` bleibt ein Testzugang zum freien Modus. Mit `?campaign` beginnt der reguläre Einstieg.
+
+## Freier Modus – M0 und M1 (November 2026)
 
 Akt 1 ist von Start bis Boss spielbar (Menü CAMPAIGN oder `?campaign`). Technik siehe `CLAUDE.md` (Abschnitt Architecture, Campaign).
 
@@ -11,7 +29,7 @@ Umgesetzt:
 - **M1**: Karte (6 gemischte Zeilen, Rest-Zeile, Boss), Knoten Battle, Elite (5 Affixe), Shop, Rest, Treasure, Boss. Dazu Draft, 7 Relikte und König-HP über den Run. Ein Autosave hält den Run (Profil-Slots kommen in M2). Ein abgebrochener Kampf startet am Knotenanfang neu.
 
 Entscheidungen beim Umsetzen (weichen teils von unten ab):
-- **Start:** Man wählt 1 aus T1/T2 des Builders. Einige T1 sind reine Support-Einheiten (z. B. die Pop Mine von Tinker) und halten Welle 1 allein nicht.
+- **Start** mit beiden Einheiten aus T1 und T2 des Builders. Einige T1 sind reine Support-Einheiten (z. B. die Pop Mine von Tinker) und halten Welle 1 allein nicht.
 - **Draft:**
   - Jeder Builder hat genau 6 Basis-Fighter. Fehlende eigene im Tier-Fenster kommen zuerst, höchstens 2 pro Draft; der Rest kommt aus anderen Buildern.
   - Tier-Fenster in Akt 1: T1–3, bei Elite und Boss +1.

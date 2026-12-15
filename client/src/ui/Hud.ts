@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { AURA_SHARE, MELEE_RANGE, TRANSIT_AREA, describeAbility, rerollCost, type AuraStat, type GameView, type KingStat, type TeamId, type UnitDef, type UnitState } from '@legion/shared';
+import { canReposition, AURA_SHARE, MELEE_RANGE, TRANSIT_AREA, describeAbility, rerollCost, type AuraStat, type GameView, type KingStat, type TeamId, type UnitDef, type UnitState } from '@legion/shared';
 import { DIR, UNIT_SPRITES, builderPortrait, spriteKey } from '../assets/manifest.ts';
 import { HUD_H, HUD_Y } from '../layout.ts';
 import { activeAuras, auraOn } from '../render/auras.ts';
@@ -127,6 +127,7 @@ const SKILL_CROP = { top: 1, height: SLOT.h };
 export class Hud {
   private hover: Hover | null = null;
   private readonly topText: Phaser.GameObjects.BitmapText;
+  private readonly watchHint?: Phaser.GameObjects.BitmapText;
   /** Classic build phase: the wave counter doubles as the READY button. */
   private readonly readyButton?: { bg: Phaser.GameObjects.Image; check: Phaser.GameObjects.Image; textures: Record<'slot' | 'slotHover' | 'slotActive', string> };
   private readonly kingBars: Phaser.GameObjects.Graphics;
@@ -194,8 +195,9 @@ export class Hud {
     }
     this.topText = scene.add.bitmapText(8, 4, FONT, '').setLineSpacing(2);
     const myTeam = game.players[player]!.team;
+    const watch = game.campaign?.watch;
     // Campaign: just your king (no foe side).
-    scene.add.bitmapText(KING_LABEL_X, game.pve ? 9 : 4, FONT, game.pve ? 'KING' : 'MY').setTint(teamColor(myTeam));
+    scene.add.bitmapText(KING_LABEL_X, game.pve ? 9 : 4, FONT, watch ? 'GATE' : game.pve ? 'KING' : 'MY').setTint(teamColor(myTeam));
     if (!game.pve) scene.add.bitmapText(KING_LABEL_X, 14, FONT, 'FOE').setTint(teamColor(myTeam === 0 ? 1 : 0));
     this.kingBars = scene.add.graphics().setDepth(HUD_GFX_DEPTH);
     this.alive = [0, 1].map((row) => scene.add.bitmapText(474, 4 + row * 10, FONT, '').setOrigin(1, 0));
@@ -218,9 +220,15 @@ export class Hud {
 
     // Resources in the top bar, between the wave counter and the options button.
     scene.add.image(RES_X, 5, 'icon-coin').setOrigin(0, 0);
-    scene.add.image(RES_X + 54, 5, 'icon-log').setOrigin(0, 0);
-    scene.add.image(RES_X + 54, 15, 'icon-food').setOrigin(0, 0);
-    scene.add.image(RES_X + 104, 5, 'icon-wisp').setOrigin(0, 0);
+    if (watch) {
+      scene.add.bitmapText(RES_X, 14, FONT, 'GOLD').setTint(0xffdb76);
+      scene.add.bitmapText(RES_X + 50, 4, FONT, 'WALLS').setTint(0xc0c8f0);
+      for (let i = 0; i < 3; i++) scene.add.image(RES_X + 55 + i * 14, 18, 'icon-heart').setAlpha(i < watch.barricades ? 1 : 0.22);
+    } else {
+      scene.add.image(RES_X + 54, 5, 'icon-log').setOrigin(0, 0);
+      scene.add.image(RES_X + 54, 15, 'icon-food').setOrigin(0, 0);
+      scene.add.image(RES_X + 104, 5, 'icon-wisp').setOrigin(0, 0);
+    }
     this.res = {
       gold: scene.add.bitmapText(RES_X + 10, 4, FONT, ''),
       lumber: scene.add.bitmapText(RES_X + 64, 4, FONT, ''),
@@ -229,13 +237,18 @@ export class Hud {
       wisps: scene.add.bitmapText(RES_X + 113, 4, FONT, ''),
     };
 
+    if (watch) {
+      for (const key of ['lumber', 'income', 'food', 'wisps'] as const) this.res[key].setVisible(false);
+      this.watchHint = scene.add.bitmapText(SLOT.x + 2, HUD_Y + 34, FONT, '').setLineSpacing(4).setTint(0xffe697).setDepth(1);
+    }
+
     // Command card: three tabs (1 BUILD, 2 SEND, 3 KING), then the 4x3 slots (QWER / ASDF / YXCV).
     // The campaign has no sends: its second tab starts the wave instead.
     ff6Window(scene, CARD.x, HUD_Y, CARD.w, HUD_H);
     const tabBox = (i: number) => ({ x: TAB.x, y: HUD_Y + 3 + i * ROW, w: TAB.w, h: TAB.h });
     this.tabs = Object.fromEntries(
       MODE_TABS.flatMap((t, i) =>
-        game.pve && t.mode === 'send'
+        (game.pve && t.mode === 'send') || (watch && t.mode === 'king')
           ? []
           : [
               [
@@ -406,6 +419,24 @@ export class Hud {
       if (active) this.hand.setVisible(true).setPosition(slot.root.x + 2, slot.root.y + 12);
     });
 
+    if (this.watchHint) {
+      const first = g.wave === 1 && me.gold > 0;
+      const moving = canReposition(g) && s.selectedUnit !== null && g.units.get(s.selectedUnit)?.cell;
+      const hint = moving ? 'EMPTY TILE TO MOVE'
+        : first ? (s.selectedBuild === null ? 'SELECT PIP ABOVE' : TOUCH ? 'TAP A TILE TWICE' : 'CLICK A GRID TILE')
+        : g.wave === 4 ? 'SELECT A UNIT TO\nMOVE IT. THEN GO.'
+        : g.wave === g.data.waves.length && me.gold >= 125 ? 'SELECT PIP TO\nUPGRADE HIM'
+        : me.gold >= 25 ? 'ADD TROOPS OR\nSAVE YOUR GOLD' : 'PRESS GO WHEN\nYOU ARE READY';
+      this.watchHint.setText(build ? hint : '');
+      if (g.phase === 'fight' && creep?.boss) {
+        const boss = [...g.units.values()].find((u) => u.def === creep.id && !u.dead);
+        if (boss) {
+          this.watchHint.setText(creep.name.toUpperCase() + '  ' + pct(boss.hp / boss.maxHp));
+          this.kingBars.fillStyle(0x20172e).fillRect(SLOT.x + 2, HUD_Y + 49, 146, 6);
+          this.kingBars.fillStyle(0xf17c64).fillRect(SLOT.x + 3, HUD_Y + 50, Math.ceil(144 * boss.hp / boss.maxHp), 4);
+        }
+      }
+    }
     this.res.gold.setText(String(me.gold));
     this.res.lumber.setText(String(me.lumber));
     this.res.income.setText(`INC+${me.income}`);
@@ -527,7 +558,7 @@ export class Hud {
       return this.showText('icon-log', 'SEND', key(2), `HITS FOE, +INCOME${page}`);
     }
     if (h?.on === 'go') {
-      return this.showText('icon-bow', 'START WAVE', TOUCH ? '' : 'KEY 2', g.phase === 'build' ? 'DONE BUILDING?\nSKIP THE TIMER' : 'WAVE IS RUNNING');
+      return this.showText('icon-bow', 'START WAVE', TOUCH ? '' : 'KEY 2', g.phase === 'build' ? (g.campaign?.watch ? 'START WHEN READY' : 'DONE BUILDING?\nSKIP THE TIMER') : 'WAVE IS RUNNING');
     }
     if (h?.on === 'ready') {
       const online = s.ready !== null;
@@ -584,6 +615,7 @@ export class Hud {
   /** What a fighter costs: gold and food. */
   private price(id: string): string {
     const d = this.game.data.units[id];
+    if (this.game.campaign?.watch) return `{coin}${d?.goldCost ?? 0}`;
     return `{coin}${d?.goldCost ?? 0} {food}${d?.food ?? 0}`;
   }
 
@@ -599,7 +631,9 @@ export class Hud {
     if (!wave) return this.showText('icon-hand', 'LAST WAVE', '', '');
     const creep = g.data.units[wave.creep]!;
     const label = numbered ? `W${n}` : g.phase === 'build' ? 'NEXT' : 'NOW';
-    const bounty = wave.endless ? 'ENDLESS FINALE!' : creep.boss ? `BOSS! BOUNTY {coin}${creep.bounty}` : `BOUNTY {coin}${creep.bounty}`;
+    const bounty = g.campaign?.watch
+      ? (creep.boss ? 'BOSS / AREA DAMAGE' : wave.levelBonus ? `REWARD {coin}${wave.levelBonus}` : 'REWARD: RESCUE')
+      : wave.endless ? 'ENDLESS FINALE!' : creep.boss ? `BOSS! BOUNTY {coin}${creep.bounty}` : `BOUNTY {coin}${creep.bounty}`;
     this.showUnit(wave.creep, `${label} ${wave.count}X ${Math.round(creep.hp * g.data.rules.creepHpMultiplier)}HP`, 'attacker', bounty);
   }
 
@@ -607,11 +641,11 @@ export class Hud {
     const g = this.game;
     const owner = g.players[u.owner];
     const role =
-      u.kind === 'king' ? 'KING' : u.kind === 'merc' ? 'SEND' : u.kind === 'creep' ? 'CREEP' : u.owner === this.player ? 'YOURS' : owner?.name.toUpperCase() ?? '';
+      u.kind === 'king' ? (g.campaign?.watch ? 'GATE' : 'KING') : u.kind === 'merc' ? 'SEND' : u.kind === 'creep' ? 'CREEP' : u.owner === this.player ? 'YOURS' : owner?.name.toUpperCase() ?? '';
     const refund = u.fresh ? u.invested : Math.floor(u.invested * g.data.rules.sellRefund);
     // Summoned helpers have no grid cell: they leave at the end of the wave.
     const summoned = u.kind === 'fighter' && !u.cell;
-    const note = u.leaked ? 'LEAKED!' : summoned ? 'SUMMONED: GONE AFTER\nTHE WAVE' : u.kind === 'fighter' && u.owner === this.player && g.phase !== 'build' ? `SELL {coin}${refund} LATER` : '';
+    const note = g.campaign?.watch && (u.pip || !u.invested) && u.kind === 'fighter' ? 'ON WATCH DUTY' : u.leaked ? 'LEAKED!' : summoned ? 'SUMMONED: GONE AFTER\nTHE WAVE' : u.kind === 'fighter' && u.owner === this.player && g.phase !== 'build' ? `SELL {coin}${refund} LATER` : '';
     const compare: Role = u.kind === 'fighter' ? 'fighter' : u.kind === 'king' ? 'none' : 'attacker';
     this.showUnit(u.def, `${role} ${Math.ceil(u.hp)}/${u.maxHp}`, compare, note, u);
   }
@@ -620,7 +654,7 @@ export class Hud {
     const d = this.game.data.units[id]!;
     const king = live?.kind === 'king';
     this.setPortrait(king ? 'btn-hp' : facesetKey(id));
-    this.infoName.setText(d.name.toUpperCase());
+    this.infoName.setText((live?.pip || (this.game.campaign?.watch && this.game.wave === 1 && id === 'cogling') ? 'PIP / ' : '') + d.name.toUpperCase());
     this.infoSub.set(richText(sub, 0xc0c8f0));
     this.setStats(d, live);
     // A live unit inside auras lists what they add up to instead of the matchup.
@@ -731,7 +765,7 @@ export class Hud {
     if (unit) {
       const ups = (this.game.def(unit).upgradesTo ?? []).slice(0, ACTION_SLOTS - 1);
       for (const to of ups) this.actionTargets.push({ kind: 'upgrade', to });
-      this.actionTargets.push({ kind: 'sell' });
+      if (!this.game.campaign?.watch || unit.fresh || (!unit.pip && unit.invested)) this.actionTargets.push({ kind: 'sell' });
     }
     const me = this.game.players[this.player]!;
     this.actions.forEach((b, i) => {
@@ -748,8 +782,9 @@ export class Hud {
       }
     });
     // The action buttons take the place of the comparison and the notes.
-    this.infoBody.forEach((line) => line.setVisible(!unit));
-    this.matchup.setVisible(!unit);
+    const showDetails = !this.actionTargets.length;
+    this.infoBody.forEach((line) => line.setVisible(showDetails));
+    this.matchup.setVisible(showDetails);
   }
 
   private runAction(i: number): void {
@@ -771,14 +806,14 @@ export class Hud {
     const build = g.phase === 'build';
     // Online, once you're ready the line counts who else is.
     const waiting = build && s.ready?.me ? `READY ${s.ready.ready}/${s.ready.humans}` : '';
-    const phase = build ? waiting || `${g.arenaNext ? 'ARENA' : 'BUILD'} ${secs}s` : g.phase === 'fight' ? 'FIGHT!' : g.phase === 'arena' ? 'ARENA!' : g.pve ? 'NODE OVER' : 'GAME OVER';
+    const phase = build && g.campaign?.watch ? 'PLAN' : build ? waiting || `${g.arenaNext ? 'ARENA' : 'BUILD'} ${secs}s` : g.phase === 'fight' ? 'FIGHT!' : g.phase === 'arena' ? 'ARENA!' : g.campaign?.watch ? 'DONE' : g.pve ? 'NODE OVER' : 'GAME OVER';
     if (this.readyButton) {
       const b = this.readyButton;
       const me = !!s.ready?.me;
       b.bg.setVisible(build).setTexture(me ? b.textures.slotActive : this.hover?.on === 'ready' ? b.textures.slotHover : b.textures.slot);
       b.check.setVisible(build).setTint(me ? 0x70ff90 : 0x8088b0);
     }
-    this.topText.setText(`${g.pve ? `WAVE ${g.wave}` : `WAVE ${g.wave}/${g.data.waves.length}`}\n${phase}`);
+    this.topText.setText(`${g.campaign?.watch ? `WATCH ${g.campaign.firstWave}/${g.data.waves.length}` : g.pve ? `WAVE ${g.wave}` : `WAVE ${g.wave}/${g.data.waves.length}`}\n${phase}`);
     const myTeam = g.players[this.player]!.team;
     const bars = this.kingBars.clear();
     // Waves: enemies left per side. Arena battle: each side's fighters still standing.

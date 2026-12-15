@@ -1,4 +1,4 @@
-import type { Command, PlayerState, UnitState } from './game.ts';
+import type { CampaignConfig, Command, PlayerState, UnitState } from './game.ts';
 import type { GameData, KingStat, Phase, TeamId, UnitDef } from './types.ts';
 
 /**
@@ -19,6 +19,7 @@ export interface GameView {
   readonly kingLevels: Record<TeamId, Record<KingStat, number>>;
   /** Campaign node: one team against the waves (no foe king, foe lanes, sends or arena to show). */
   readonly pve: boolean;
+  readonly campaign?: CampaignConfig | null;
   def(unit: UnitState): UnitDef;
   arenaOf(team: TeamId): number;
   isLane(area: number): boolean;

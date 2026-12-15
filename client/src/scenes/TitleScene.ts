@@ -142,7 +142,7 @@ export class TitleScene extends Phaser.Scene {
     if (panel === 'main') {
       this.items = [
         { label: () => 'SOLO GAME', action: () => this.show('solo') },
-        { label: () => 'CAMPAIGN  (PREVIEW)', action: () => this.scene.start('campaign') },
+        { label: () => 'CAMPAIGN', action: () => this.scene.start('campaign') },
         { label: () => 'CREATE ONLINE GAME', action: () => this.show('create') },
         { label: () => 'JOIN ONLINE GAME', action: () => this.openList() },
         { label: () => 'HOW TO PLAY', action: () => this.openHelp() },

@@ -41,9 +41,9 @@ export class FieldMap {
       const p = game.players[index]!;
       const who = index === me ? 'YOUR' : p.team === myTeam ? 'ALLY' : 'FOE';
       const builder = game.data.builders[p.builder]?.name.toUpperCase() ?? '';
-      this.add({ area: index, kind: 'lane', label: `${who} LANE - ${p.name.toUpperCase()} (${builder})`, color: seatColor(game, index, me) });
+      this.add({ area: index, kind: 'lane', label: game.campaign?.watch ? 'THE LAST WATCH' : `${who} LANE - ${p.name.toUpperCase()} (${builder})`, color: seatColor(game, index, me) });
     };
-    const king = (team: TeamId) => this.add({ area: game.arenaOf(team), kind: 'king', label: team === myTeam ? 'YOUR KING' : 'FOE KING', color: teamColor(team), team });
+    const king = (team: TeamId) => this.add({ area: game.arenaOf(team), kind: 'king', label: game.campaign?.watch ? 'THE VILLAGE GATE' : team === myTeam ? 'YOUR KING' : 'FOE KING', color: teamColor(team), team });
     for (const p of lanes(myTeam)) lane(p.index);
     king(myTeam);
     // Campaign: one team against the waves; the foe king, foe lanes and the arena don't exist for the player.

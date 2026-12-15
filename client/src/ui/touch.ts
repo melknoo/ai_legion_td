@@ -39,6 +39,7 @@ export function bindPress(
       highlight(true);
       timer?.remove();
       timer = scene.time.delayedCall(LONG_PRESS_MS, () => {
+        if (!pending || !target.scene) return;
         held = true;
         o.onHover?.(true);
       });
@@ -57,6 +58,9 @@ export function bindPress(
     .on('pointerup', (p: Phaser.Input.Pointer) => {
       if (!p.wasTouch || !pending || held) return;
       pending = false;
+      // The click may destroy this button along with the entire choice panel.
+      timer?.remove();
+      timer = null;
       o.onClick();
     });
 }

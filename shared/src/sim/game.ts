@@ -33,6 +33,7 @@ export interface GameConfig {
 
 /** A placed fighter in a campaign snapshot: enough to rebuild it in a fresh game. */
 export interface CampaignUnit {
+  pip?: true;
   owner: number;
   /** Current def (upgrade stage; hatched fighter for morphs). */
   def: string;
@@ -75,6 +76,8 @@ export interface CampaignConfig {
   lastWave: number;
   start?: CampaignStart;
   affix?: CreepAffix;
+  /** Story chapter with manual starts and no economy commands. */
+  watch?: { barricades: number };
 }
 
 export interface PlayerState {
@@ -110,6 +113,7 @@ export interface UnitMods {
 }
 
 export interface UnitState {
+  pip?: true;
   id: number;
   def: string;
   kind: UnitKind;
@@ -150,7 +154,13 @@ export interface UnitState {
   expiresAtMs?: number;
 }
 
+/** After the rescue the player can rearrange the watch between fights. */
+export function canReposition(game: GameView): boolean {
+  return !!game.campaign?.watch && game.wave >= 4 && game.phase === 'build';
+}
+
 export type Command =
+  | { type: 'reposition'; player: number; unitId: number; col: number; row: number }
   | { type: 'build'; player: number; unit: string; col: number; row: number }
   | { type: 'upgrade'; player: number; unitId: number; to: string }
   | { type: 'sell'; player: number; unitId: number }
@@ -299,7 +309,7 @@ export class Game implements GameView {
       })),
       units: [...this.units.values()]
         .filter((u) => u.kind === 'fighter' && u.cell)
-        .map((u) => ({ owner: u.owner, def: u.def, col: u.cell!.col, row: u.cell!.row, invested: u.invested })),
+        .map((u) => ({ owner: u.owner, def: u.def, col: u.cell!.col, row: u.cell!.row, invested: u.invested, ...(u.pip ? { pip: u.pip } : {}) })),
       king: { hp: this.king(0).hp, levels: { ...this.kingLevels[0] } },
     };
   }
@@ -319,7 +329,8 @@ export class Game implements GameView {
     for (const s of start.units) {
       const p = this.players[s.owner];
       if (!p || !Object.hasOwn(this.data.units, s.def) || !isValidCell(s.col, s.row)) continue;
-      this.place(p, s.def, s.col, s.row, s.invested);
+      const u = this.place(p, s.def, s.col, s.row, s.invested);
+      if (s.pip) u.pip = true;
     }
     const k = this.data.rules.king;
     const levels = this.kingLevels[0];
@@ -341,7 +352,13 @@ export class Game implements GameView {
     if (this.phase === 'over') return fail('game over');
     const player = this.players[cmd.player];
     if (!player) return fail('unknown player');
+    if (this.campaign?.watch && this.phase === 'build' && this.phaseEndsAtMs <= this.timeMs) return fail('wave starting');
+    if (this.campaign?.watch && (cmd.type === 'buyWorker' || cmd.type === 'upgradeFarm' || cmd.type === 'upgradeKing')) {
+      return fail('unavailable on watch');
+    }
     switch (cmd.type) {
+      case 'reposition':
+        return this.reposition(player, cmd.unitId, cmd.col, cmd.row);
       case 'build':
         return this.build(player, cmd.unit, cmd.col, cmd.row);
       case 'upgrade':
@@ -375,13 +392,16 @@ export class Game implements GameView {
    */
   endBuildPhase(): CommandResult {
     if (this.phase !== 'build') return fail('wave is running');
+    if (this.campaign?.watch && ![...this.units.values()].some((u) => u.pip)) return fail('place Pip first');
     this.phaseEndsAtMs = this.timeMs;
     return { ok: true };
   }
 
   /** Advances the simulation by one fixed step and returns what happened. */
   tick(): GameEvent[] {
-    if (this.phase !== 'over') {
+    // Waiting for GO cannot grant free healing or resources, even in a background tab.
+    const planning = this.campaign?.watch && this.phase === 'build' && this.phaseEndsAtMs > this.timeMs;
+    if (this.phase !== 'over' && !planning) {
       this.timeMs += TICK_MS;
       this.gatherLumber();
       if (this.phase === 'build') {
@@ -428,13 +448,32 @@ export class Game implements GameView {
 
   // ---- commands ---------------------------------------------------------
 
-  private build(player: PlayerState, unitId: string, col: number, row: number): CommandResult {
-    if (this.phase !== 'build') return fail('building only during build phase');
-    if (!player.fighters.includes(unitId)) return fail('unit not available for builder');
+  private checkCell(player: PlayerState, col: number, row: number): CommandResult {
     if (!isValidCell(col, row)) return fail('invalid cell');
     for (const u of this.units.values()) {
       if (u.kind === 'fighter' && u.owner === player.index && u.cell?.col === col && u.cell.row === row) return fail('cell occupied');
     }
+    return { ok: true };
+  }
+
+  private reposition(player: PlayerState, id: number, col: number, row: number): CommandResult {
+    if (!canReposition(this)) return fail('cannot regroup now');
+    const u = this.units.get(id);
+    if (!u?.cell || u.kind !== 'fighter' || u.owner !== player.index) return fail('not your fighter');
+    const spot = this.checkCell(player, col, row);
+    if (!spot.ok) return spot;
+    const { x, y } = cellCenter(col, row);
+    u.cell = { col, row };
+    u.x = u.homeX = x;
+    u.y = u.homeY = y;
+    return { ok: true };
+  }
+
+  private build(player: PlayerState, unitId: string, col: number, row: number): CommandResult {
+    if (this.phase !== 'build') return fail('building only during build phase');
+    if (!player.fighters.includes(unitId)) return fail('unit not available for builder');
+    const spot = this.checkCell(player, col, row);
+    if (!spot.ok) return spot;
     const def = this.data.units[unitId];
     const cost = def?.goldCost ?? 0;
     if (player.gold < cost) return fail('not enough gold');
@@ -442,7 +481,9 @@ export class Game implements GameView {
     player.gold -= cost;
     // A morph hatches into a random fighter of its tier from the other builders.
     const placed = def?.morph ? this.rng.pick(this.morphPool(def.morph)) ?? unitId : unitId;
-    this.place(player, placed, col, row, cost).fresh = true;
+    const fighter = this.place(player, placed, col, row, cost);
+    fighter.fresh = true;
+    if (this.campaign?.watch && this.wave === 1) fighter.pip = true;
     return { ok: true };
   }
 
@@ -521,6 +562,7 @@ export class Game implements GameView {
     if (this.phase !== 'build') return fail('selling only during build phase');
     const u = this.units.get(unitId);
     if (!u || u.kind !== 'fighter' || u.owner !== player.index) return fail('not your fighter');
+    if (this.campaign?.watch && !u.fresh && (u.pip || !u.invested)) return fail('on watch duty');
     const refund = u.fresh ? u.invested : Math.floor(u.invested * this.data.rules.sellRefund);
     player.gold += refund;
     this.events.push({ type: 'gold', player: player.index, amount: refund, reason: 'refund' });

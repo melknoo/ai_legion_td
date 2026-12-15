@@ -50,7 +50,7 @@ export class UiScene extends Phaser.Scene {
   private closeHelp: (() => void) | null = null;
   private choices: TextButton[] = [];
   private chatBox: ChatBox | null = null;
-  private intro!: IntroCard;
+  private intro: IntroCard | null = null;
   private pauseMenu: { destroy(): void }[] | null = null;
 
   constructor() {
@@ -87,14 +87,14 @@ export class UiScene extends Phaser.Scene {
       new MiniButton(this, { x: TOP_BUTTONS_RIGHT - 2 * size - 3, y, size, touchPad: 2, text: 'P', onClick: () => pause(), onHover: () => {} });
     }
     // Who you are and what to do; the tips start once it is closed.
-    this.intro = new IntroCard(this, link.game, link.player, () => this.openHelp(), link.notice);
+    this.intro = link.game.campaign?.watch ? null : new IntroCard(this, link.game, link.player, () => this.openHelp(), link.notice);
   }
 
   override update(): void {
     this.hud.update(this.link.state());
     this.minimap.update();
-    this.intro.update();
-    if (!this.intro.open && !this.closeHelp) this.tutorial.update();
+    this.intro?.update();
+    if (this.intro && !this.intro.open && !this.closeHelp) this.tutorial.update();
     this.chatBox?.update();
   }
 

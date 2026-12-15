@@ -8,6 +8,7 @@ import {
   MODE_IDS,
   RELICS,
   STATUS,
+  canReposition,
   finishBattle,
   nodeBattle,
   type AttackType,
@@ -143,6 +144,7 @@ export class BattleScene extends Phaser.Scene {
   private selectedBuild: number | null = null;
   /** Chosen slot mode for the build phase; a running wave always shows sends. */
   private slotMode: SlotMode = 'build';
+  private pipLabel?: Phaser.GameObjects.BitmapText;
   private sendPage = 0;
   private selectedUnit: number | null = null;
   private hoverUnit: number | null = null;
@@ -187,6 +189,8 @@ export class BattleScene extends Phaser.Scene {
   /** Online games hand in their session; solo games their setup (or take it from the URL); campaign nodes their run. */
   init(data?: { session?: Session; solo?: SoloConfig; campaign?: RunState }): void {
     this.campaign = data?.campaign ?? null;
+    this.slotMode = 'build';
+    this.pipLabel = undefined;
     this.solo = this.campaign ? null : (data?.solo ?? (data?.session ? null : soloFromUrl()));
     this.session = data?.session ?? (this.campaign ? this.campaignSession(this.campaign) : this.localSession(this.solo!));
     this.me = this.session.localPlayer;
@@ -242,6 +246,14 @@ export class BattleScene extends Phaser.Scene {
     this.campaign = finishBattle(run, LEGION_DATA, { won, state: won ? (this.session as LocalSession).game.campaignState() : undefined, leaks: me.leaks });
     saveRun(this.campaign);
     sfx(this, won ? 'win' : 'lose');
+    if (run.watch) {
+      const gold = game.data.waves[run.wave - 1]!.levelBonus;
+      const headline = won ? node?.kind === 'boss' ? 'BELLBREAKER FALLS!' : 'THE GATE HOLDS!' : 'BARRICADE LOST';
+      const reward = gold ? '+' + gold + ' GOLD' : run.wave === 3 ? 'TWO SIGNAL FIRES...' : 'THE LAST WATCH';
+      this.ui.showBanner([headline, won ? reward : this.campaign.status === 'lost' ? 'THE GATE HAS FALLEN' : 'REGROUP AT THE GATE'], 0);
+      this.time.delayedCall(1550, () => this.toMenu());
+      return;
+    }
     const title = !won ? 'DEFEAT...' : this.campaign.status === 'won' ? 'ACT CLEARED!' : node?.kind === 'elite' ? 'ELITE DEFEATED!' : 'BATTLE WON!';
     const reason = won ? `${me.leaks ? `${me.leaks} LEAKS` : 'NO LEAKS'}` : `YOUR KING FELL IN WAVE ${game.wave}`;
     const keys = TOUCH ? [] : ['', 'ENTER: CONTINUE'];
@@ -262,9 +274,12 @@ export class BattleScene extends Phaser.Scene {
       // Halfway down the leak line, under the units.
       kingMark:
         slot.kind === 'lane'
-          ? this.add.bitmapText(slot.x + LANE.leakX * SCALE - 2, slot.y + slot.h / 2, FONT, 'TO KING').setOrigin(1, 0.5).setScale(LABEL_SCALE).setTint(0xff9090).setDepth(2)
+          ? this.add.bitmapText(slot.x + LANE.leakX * SCALE - 2, slot.y + slot.h / 2, FONT, game.campaign?.watch ? 'TO GATE' : 'TO KING').setOrigin(1, 0.5).setScale(LABEL_SCALE).setTint(0xff9090).setDepth(2)
           : undefined,
     }));
+    if (game.campaign?.watch) {
+      this.pipLabel = this.add.bitmapText(0, 0, FONT, 'PIP').setOrigin(0.5, 1).setScale(LABEL_SCALE).setTint(0xffde71).setDepth(9998).setVisible(false);
+    }
     this.grid = this.add.graphics().setDepth(1);
     // "YOU" sits in the headroom above the own grid.
     this.youMark = this.add.bitmapText(0, 0, FONT, 'YOU').setOrigin(0.5, 1).setScale(LABEL_SCALE).setTint(ME_COLOR).setDepth(9001);
@@ -349,7 +364,7 @@ export class BattleScene extends Phaser.Scene {
     if (this.paused) return this.resume();
     this.paused = true;
     this.selectedBuild = null;
-    const leave = this.campaign ? { label: 'BACK TO MAP', action: () => this.toMenu() } : { label: 'QUIT TO MENU', action: () => this.toMenu() };
+    const leave = this.campaign ? { label: this.campaign.watch ? 'BACK TO WATCH' : 'BACK TO MAP', action: () => this.toMenu() } : { label: 'QUIT TO MENU', action: () => this.toMenu() };
     // Campaign: what the run's relics do, next to the menu.
     const relics = (this.campaign?.relics ?? []).flatMap((id) => (Object.hasOwn(RELICS, id) ? [RELICS[id]!.text] : []));
     this.ui.showPause(
@@ -620,6 +635,14 @@ export class BattleScene extends Phaser.Scene {
       this.selectedUnit = own.id;
       return;
     }
+    const game = this.session.game;
+    const selected = this.selectedUnit === null ? undefined : game.units.get(this.selectedUnit);
+    if (cell && selected?.cell && this.selectedBuild === null && canReposition(game)) {
+      const result = this.session.send({ type: 'reposition', unitId: selected.id, ...cell });
+      this.feedback(result, undefined, 'click');
+      if (result.ok) this.selectedUnit = null;
+      return;
+    }
     const unit = this.selectedBuild !== null ? this.fighters()[this.selectedBuild] : undefined;
     if (cell && unit) {
       const result = this.session.send({ type: 'build', unit, col: cell.col, row: cell.row });
@@ -628,6 +651,8 @@ export class BattleScene extends Phaser.Scene {
       // Still armed: the info panel keeps showing the fighter to place, not the one just built.
       if (keepArmed) return;
       this.selectedBuild = null;
+      // A following click should move a fighter only after explicitly selecting one.
+      if (canReposition(game)) return;
       this.selectedUnit = this.fighterAt(cell.col, cell.row)?.id ?? null;
       if (this.selectedUnit === null) this.pendingSelect = { ...cell, until: this.time.now + 1500 };
       return;
@@ -681,6 +706,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** Tab key or click; a second one on the send tab turns its page. */
   private pickMode(mode: SlotMode): void {
+    if (mode === 'king' && this.session.game.campaign?.watch) return;
     if (mode === 'send' && this.session.game.pve) return;
     if (mode === 'send' && this.mode === 'send') this.nextSendPage();
     else this.setSlotMode(mode);
@@ -849,6 +875,7 @@ export class BattleScene extends Phaser.Scene {
   private syncUnits(): void {
     const game = this.session.game;
     this.hpBars.clear();
+    this.pipLabel?.setVisible(false);
     const pair = this.targetPair();
     for (const [id, view] of this.views) {
       // Gone units drop their view; upgraded ones rebuild it for the new sprite and auras.
@@ -898,6 +925,14 @@ export class BattleScene extends Phaser.Scene {
         view.sprite.setTintMode(Phaser.TintModes.MULTIPLY).setTint(tint);
       }
       this.drawHpBar(u, view, s.x, s.y);
+      if (u.pip && !u.dead && game.phase === 'build') {
+        // Keep the label clear of a second row standing immediately above Pip.
+        const cell = u.cell!;
+        const crowded = this.fighterAt(cell.col, cell.row - 1);
+        const x = Math.round(s.x), y = Math.round(s.y);
+        if (!crowded && cell.row > 0) this.pipLabel?.setVisible(true).setPosition(x, Math.round(y - 20 * view.scale));
+        else this.hpBars.lineStyle(1, ME_COLOR).strokeRect(x - 8, y - 16, 16, 16);
+      }
     }
     this.drawSelection();
     if (pair) this.drawTarget(pair[0], pair[1]);
@@ -953,7 +988,8 @@ export class BattleScene extends Phaser.Scene {
     const king = u.kind === 'king';
     const spec = UNIT_SPRITES[u.def];
     const key = king ? `${KING_SPRITES[u.team]}-Idle` : spec ? `${spriteKey(spec)}-Walk` : '__WHITE';
-    const scale = (spec?.scale ?? 1) * (u.kind === 'creep' || u.kind === 'merc' ? ATTACKER_SCALE : 1);
+    const bellbreaker = this.campaign?.watch && u.kind === 'creep' && u.def === 'stone-golem';
+    const scale = (spec?.scale ?? 1) * (bellbreaker ? 2 : u.kind === 'creep' || u.kind === 'merc' ? ATTACKER_SCALE : 1);
     const sprite = this.add.sprite(0, 0, key).setOrigin(0.5, king ? 0.9 : 1).setScale(scale);
     if (king) sprite.play(`${KING_SPRITES[u.team]}-idle`);
     const shadow = this.add.image(0, 0, ellipseTexture(this, king ? 28 : 12 * scale, king ? 8 : 4 * scale, 0.35)).setTint(0x000000);

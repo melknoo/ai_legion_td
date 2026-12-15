@@ -7,6 +7,10 @@ import {
   RELICS,
   REST_HEAL,
   ROSTER_CAP,
+  WATCH_WAVES,
+  newWatch,
+  rescue,
+  runData,
   SHOP_HEAL,
   SKIP_LUMBER,
   campaignBuilders,
@@ -37,7 +41,8 @@ import { onKey } from '../ui/keys.ts';
 import { TextButton } from '../ui/TextButton.ts';
 import { TOUCH, bindPress } from '../ui/touch.ts';
 import { ARMOR_INFO, ATTACK_INFO } from '../ui/typeInfo.ts';
-import { clearRun, loadRun, saveRun } from './save.ts';
+import { clearRun, loadRun, saveRun, watchCleared } from './save.ts';
+import { village } from './village.ts';
 
 const GOLD = 0xfff080;
 const DIM = 0xc0c8f0;
@@ -198,32 +203,37 @@ export class CampaignScene extends Phaser.Scene {
 
   private showStart(): void {
     this.clear();
-    this.keep(this.add.bitmapText(VIEW_W / 2, 40, FONT, 'CAMPAIGN').setOrigin(0.5).setScale(3).setTint(0xffd060));
-    this.keep(this.add.bitmapText(VIEW_W / 2, 66, FONT, 'ONE LANE. THE WAVES. NO WAY BACK.').setOrigin(0.5).setTint(0x9aa0d0));
+    this.keep(village(this));
+    this.text(240, 10, 'CAMPAIGN   /   CHAPTER I', DIM).setOrigin(0.5, 0);
+    this.text(240, 136, 'THE LAST WATCH', GOLD).setOrigin(0.5, 0).setScale(2);
     const saved = loadRun();
     const items: MenuItem[] = [];
     const ongoing = saved.run && saved.run.status !== 'won' && saved.run.status !== 'lost' ? saved.run : null;
     if (ongoing) {
       const node = currentNode(ongoing);
       const where = node ? `ROW ${node.row}` : 'START';
-      items.push({ label: `CONTINUE: ${upper(D.builders[ongoing.builder]?.name ?? '?')}, ACT ${ongoing.act} ${where}`, action: () => this.resume(ongoing) });
+      if (ongoing.watch) items.push({ label: 'CONTINUE WATCH / WAVE ' + ongoing.wave, action: () => this.resume(ongoing) });
+      else items.push({ label: `CONTINUE: ${upper(D.builders[ongoing.builder]?.name ?? '?')}, ACT ${ongoing.act} ${where}`, action: () => this.resume(ongoing) });
     }
-    items.push({ label: ongoing ? 'NEW RUN (ENDS THE CURRENT ONE)' : 'NEW RUN', action: () => (ongoing ? this.confirmNewRun() : this.showBuilders()) });
+    const start = (action: () => void) => ongoing ? this.confirmNewRun(action) : action();
+    items.push({ label: 'START THE LAST WATCH', action: () => start(() => this.startWatch()) });
+    if (watchCleared() || saved.run?.status === 'won' || (saved.run && !saved.run.watch)) {
+      items.push({ label: 'FREE RUN / CHOOSE BUILDER', action: () => start(() => this.showBuilders()) });
+    }
     items.push({ label: 'BACK', action: () => this.toTitle() });
-    this.listMenu(80, 120, 320, items);
-    this.keep(this.add.bitmapText(VIEW_W / 2, 84, FONT, 'PREVIEW: ACT 1 OF 3').setOrigin(0.5).setTint(DIM));
-    if (!saved.run && 'broken' in saved && saved.broken) this.text(80, 186, 'THE OLD SAVE CAN NOT BE READ.\nA NEW RUN REPLACES IT.', BAD);
+    this.listMenu(96, 164, 288, items);
+    if (!saved.run && 'broken' in saved && saved.broken) this.text(80, 236, 'THE OLD SAVE CAN NOT BE READ.\nA NEW RUN REPLACES IT.', BAD);
     this.keys.ESC = () => this.toTitle();
   }
 
   /** A new run replaces the saved one for good: ask first. */
-  private confirmNewRun(): void {
+  private confirmNewRun(start: () => void): void {
     this.clear();
     this.keep(this.add.bitmapText(VIEW_W / 2, 90, FONT, 'END THE CURRENT RUN?').setOrigin(0.5).setScale(2).setTint(BAD));
     this.keep(this.add.bitmapText(VIEW_W / 2, 112, FONT, 'ITS ARMY AND RELICS ARE LOST.').setOrigin(0.5).setTint(DIM));
     this.listMenu(140, 130, 200, [
       { label: 'KEEP IT', action: () => this.showStart() },
-      { label: 'START A NEW RUN', action: () => this.showBuilders() },
+      { label: 'START A NEW RUN', action: start },
     ]);
     this.keys.ESC = () => this.showStart();
   }
@@ -254,7 +264,7 @@ export class CampaignScene extends Phaser.Scene {
     const name = this.text(30, 128, '', GOLD);
     const faces = Array.from({ length: 6 }, (_, i) => this.keep(this.add.image(30 + i * 72, 142, '__DEFAULT').setOrigin(0, 0)));
     const labels = Array.from({ length: 6 }, (_, i) => this.text(30 + i * 72, 184, ''));
-    this.text(30, 214, 'YOU START WITH ONE OF ITS FIRST TWO FIGHTERS.', DIM);
+    this.text(30, 214, 'YOU START WITH ITS FIRST TWO FIGHTERS.', DIM);
     this.button(296, 242, 76, 'START', () => this.startRun(this.builders[this.builderIndex]!));
     this.button(380, 242, 76, 'BACK', () => this.showStart());
     const refresh = () => {
@@ -299,12 +309,99 @@ export class CampaignScene extends Phaser.Scene {
 
   private showRun(): void {
     const run = this.run!;
+    if (run.watch) return this.showWatch();
     if (run.status === 'won' || run.status === 'lost') return this.showEnd();
     this.drawMap();
     if (run.status === 'reward') this.rewardOverlay();
     else if (run.status === 'shop') this.shopOverlay();
     else if (run.status === 'rest') this.restOverlay();
     else if (run.status === 'battle') this.battleOverlay();
+  }
+
+  // ---- the last watch ---------------------------------------------------------
+
+  /** Once a wave has started, pause and reload both return to its saved briefing. */
+  private showWatch(): void {
+    this.clear();
+    const run = this.run!;
+    const watch = run.watch!;
+    const wave = run.wave;
+    const forge = watch.rescue === 'forge';
+    const ended = run.status === 'won' || run.status === 'lost';
+    const won = run.status === 'won';
+    this.keep(village(this, run));
+    this.text(16, 10, 'I   THE LAST WATCH', GOLD);
+    this.text(462, 10, ended ? (won ? 'DAWN' : 'FALLEN') : 'WAVE ' + wave + ' / ' + WATCH_WAVES.length, DIM).setOrigin(1, 0);
+    this.keys.ESC = () => this.toTitle();
+
+    if (run.status === 'rescue') {
+      this.window(8, 126, 464, 37);
+      this.text(20, 133, 'TWO SIGNAL FIRES', GOLD);
+      this.text(20, 146, 'ONE ROAD WILL CLOSE. WHO DO YOU GO AFTER?');
+      const choices = [
+        ['hearthsmith', 'THE FORGE', 'SAVE THE SMITH', 'PIP BECOMES A\nGEARKNIGHT.'],
+        ['brass-captain', 'THE WATCHPOST', 'SAVE THE GUARD', 'CAPTAIN JOINS.\n+10% DAMAGE NEARBY.'],
+      ] as const;
+      this.cards(166, 226, 76, 2, (i, x, y) => {
+        const [id, title, action, benefit] = choices[i]!;
+        const depth = OVERLAY_DEPTH + 2;
+        this.keep(this.add.image(x + 9, y + 16, facesetKey(id)).setOrigin(0, 0).setDepth(depth));
+        this.text(x + 54, y + 10, title, GOLD, depth);
+        this.text(x + 54, y + 24, action, 0xffffff, depth);
+        this.text(x + 54, y + 41, benefit, 0x96edc1, depth);
+      }, (i) => this.take(rescue(run, i === 0 ? 'forge' : 'post')));
+      this.button(196, 248, 88, 'MENU', () => this.toTitle());
+      return;
+    }
+
+    const pip = run.army.units.find((u) => u.pip)?.def ?? 'cogling';
+    const scenes: [string, string, string, string][] = [
+      ['runesage', 'BRAM / GATE WARDEN', "THE ARMY WILL BE HERE TOMORROW. THAT'S WHAT THEY SAID YESTERDAY. UNTIL THEN, WE HAVE PIP.", 'PLACE PIP ON THE GRID. PRESS GO WHEN READY.'],
+      ['rifler', 'NEL / RIFLER', 'I HEARD THAT LITTLE ENGINE FROM THE RIDGE. GIVE ME A CLEAR SHOT AND I CAN COVER HIM.', 'HIRE A RIFLER OR TWO MORE COGLINGS.'],
+      [pip, 'PIP', 'TICK. TICK. THREE TUGS ON THE BELL ROPE. BRAM SAYS THAT MEANS SOMEONE NEEDS HELP.', 'KEEP YOUR RIFLERS BEHIND THE FRONT LINE.'],
+      forge
+        ? ['hearthsmith', 'ORIN / SMITH', 'MY GIRL SAID TO GIVE HIM OUR BEST PLATE. GO ON, PIP. SHOW THEM WHAT A GEARKNIGHT CAN DO.', 'PIP REFLECTS DAMAGE. SELECT HIM TO MOVE HIM.']
+        : ['brass-captain', 'VALE / BRASS CAPTAIN', 'THEY CUT THE BELL ROPE AT THE POST. WHEN I SAW YOUR LIGHT, I KNEW WHICH WAY TO RUN.', 'MOVE ALLIES NEAR VALE FOR 10% EXTRA DAMAGE.'],
+      ['runesage', 'BRAM / GATE WARDEN', 'THE LAST CART IS STILL ON THE ROAD. KEEP THE HAWKS OFF THEM UNTIL THEY REACH THE GATE.', '85 GOLD CAN BUY A RIFLER AND A COGLING.'],
+      forge
+        ? ['hearthsmith', 'ORIN / AT THE VILLAGE', 'THAT GOLEM TORE THE BELL FROM THE TOWER. MY DAUGHTER FOUND ENOUGH BRASS TO FIT PIP WITH TEMPLAR PLATE.', 'SPREAD OUT. SELECT PIP TO UPGRADE FOR 125 GOLD.']
+        : ['brass-captain', 'VALE / AT THE VILLAGE', 'THE FORGE IS COLD. MY GUARD BROUGHT ONE SUIT OF ARMOR OUT OF THE ASHES. IT MIGHT JUST FIT PIP.', 'SPREAD OUT. SELECT PIP TO UPGRADE FOR 125 GOLD.'],
+    ];
+    const ending: [string, string, string, string] = won
+      ? [pip, 'PIP / THE FIRST BELL', forge
+        ? 'ORIN CAST A NEW BELL FROM THE BROKEN GOLEM. PIP RANG IT UNTIL EVERY HOUSE HAD A LIGHT IN THE WINDOW.'
+        : 'VALE TIED A NEW ROPE TO THE BELL. THIS TIME PIP RANG IT TWICE. EVERYONE WAS HOME.', 'FREE RUN UNLOCKED. CHOOSE YOUR BUILDER.']
+      : ['runesage', 'BRAM / THE LAST WALL', 'THE GATE GAVE WAY. I GOT THE FAMILIES INTO THE WOODS. PIP KEPT HIS LITTLE LAMP ON FOR US.', 'TRY A STRONGER FRONT LINE NEXT TIME.'];
+    const [portrait, name, speech, hint] = ended ? ending : scenes[wave - 1]!;
+    this.window(8, 126, 464, 73);
+    this.keep(this.add.image(20, 142, facesetKey(portrait)).setOrigin(0, 0));
+    this.text(70, 135, name, GOLD);
+    this.text(70, 150, wrap(speech, 48).join('\n'));
+    this.text(18, 207, watch.retry ? 'GATE RESTORED. REBUILD YOUR DEFENSE AND TRY AGAIN.' : hint, 0xadeccf);
+    if (ended) {
+      this.text(18, 222, run.stats.waves + ' WAVES   ' + run.stats.leaks + ' LEAKS   ' + watch.barricades + ' WALLS', DIM);
+      const again = () => this.startWatch();
+      this.button(14, 244, 110, 'PLAY AGAIN', again);
+      if (won) this.button(173, 244, 134, 'FREE RUN', () => this.showBuilders());
+      this.button(376, 244, 90, 'MENU', () => this.showStart());
+      this.keys.ENTER = this.keys.SPACE = won ? () => this.showBuilders() : again;
+      return;
+    }
+    const b = run.status === 'battle' ? currentNode(run)! : reachable(run)[0]!;
+    const data = runData(run, D);
+    const enemy = data.waves[wave - 1]!;
+    const amount = run.army.players[0]!.gold;
+    const walls = watch.barricades + (watch.barricades === 1 ? ' WALL' : ' WALLS');
+    this.text(18, 222, walls + '   ' + amount + ' GOLD   ' + enemy.count + 'X ' + upper(data.units[enemy.creep]!.name), DIM);
+    const begin = () => run.status === 'battle' ? this.toBattle() : this.go(b);
+    this.button(14, 244, 90, 'MENU', () => this.toTitle());
+    this.button(290, 244, 176, run.status === 'battle' ? 'REPLAY WAVE' : wave === 6 ? 'FACE BELLBREAKER' : 'PREPARE DEFENSE', begin).setActive(true);
+    this.keys.ENTER = this.keys.SPACE = begin;
+  }
+
+  private startWatch(): void {
+    sfx(this, 'click');
+    this.commit(newWatch(D, Math.floor(Math.random() * 1e9)));
   }
 
   private drawMap(): void {

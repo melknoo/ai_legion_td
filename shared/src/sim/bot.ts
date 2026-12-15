@@ -30,7 +30,7 @@ export function botCommands(game: Game, player: number): Command[] {
   }
   if (game.phase !== 'build') return [];
 
-  if (game.wave >= 2 && p.workers < 4 && p.gold >= 150) return [{ type: 'buyWorker', player }];
+  if (!game.campaign?.watch && game.wave >= 2 && p.workers < 4 && p.gold >= 150) return [{ type: 'buyWorker', player }];
 
   // Keep a little food headroom.
   if (farm && foodLeft < 3 && p.gold >= farm.gold && p.lumber >= farm.lumber) return [{ type: 'upgradeFarm', player }];
@@ -55,7 +55,7 @@ export function botCommands(game: Game, player: number): Command[] {
   const affordable = p.fighters.filter((id) => cost(id) <= p.gold && food(id) <= foodLeft);
   const pool = foodLeft <= 4 ? affordable : affordable.filter((id) => cost(id) <= p.gold / 2);
   const unit = [...(pool.length ? pool : affordable)].sort((a, b) => cost(b) * fit(b) - cost(a) * fit(a))[0];
-  if (!unit) return [];
+  if (!unit) return game.campaign?.watch ? [{ type: 'startWave', player }] : [];
   const cell = freeCell(own, game.data.units[unit]!.attack.range > MELEE_RANGE);
   return cell ? [{ type: 'build', player, unit, ...cell }] : [];
 }

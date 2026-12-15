@@ -6,6 +6,15 @@ import { parseRun, type RunState } from '@legion/shared';
  * Profile slots (M2) will replace this single key.
  */
 const KEY = 'legion.campaign.run';
+const CLEARED = 'legion.campaign.watch.cleared';
+
+export function watchCleared(): boolean {
+  try {
+    return localStorage.getItem(CLEARED) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export type SaveRead = { run: RunState } | { run: null; broken: boolean };
 
@@ -24,6 +33,7 @@ export function loadRun(): SaveRead {
 export function saveRun(run: RunState): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(run));
+    if (run.watch && run.status === 'won') localStorage.setItem(CLEARED, '1');
   } catch {
     // Storage full or blocked: the run goes on, it just won't survive a reload.
   }

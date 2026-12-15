@@ -1,6 +1,7 @@
 import type { CampaignConfig, CampaignStart } from '../sim/game.ts';
 import { Rng } from '../sim/rng.ts';
 import type { GameData } from '../sim/types.ts';
+import { watchData, watchMap, type WatchState } from './watch.ts';
 import { draftOptions, starterOptions } from './draft.ts';
 import { AFFIXES, findNode, generateAct, isFight, type ActMap, type MapNode } from './map.ts';
 import { PIGGY_BANK, PIGGY_MAX, PIGGY_RATE, RELICS, TIN_CROWN, TIN_CROWN_HP, relicOptions } from './relics.ts';
@@ -26,7 +27,7 @@ import {
  */
 export const RUN_VERSION = 2;
 
-export type RunStatus = 'map' | 'battle' | 'reward' | 'shop' | 'rest' | 'won' | 'lost';
+export type RunStatus = 'rescue' | 'map' | 'battle' | 'reward' | 'shop' | 'rest' | 'won' | 'lost';
 
 export type Reward = { kind: 'draft'; options: string[] } | { kind: 'relic'; options: string[] };
 
@@ -40,6 +41,8 @@ export interface RunStats {
 }
 
 export interface RunState {
+  /** Absent in free expeditions and existing saves. */
+  watch?: WatchState;
   version: number;
   seed: number;
   builder: string;
@@ -100,6 +103,17 @@ export function newRun(d: GameData, seed: number, builder: string): RunState {
   };
 }
 
+export function newWatch(d: GameData, seed: number): RunState {
+  const run = newRun(d, seed, 'clockwork');
+  run.watch = { barricades: 3 };
+  run.map = watchMap();
+  const me = run.army.players[0]!;
+  me.gold = d.units.cogling!.goldCost!;
+  me.lumber = me.workers = 0;
+  me.fighters = ['cogling'];
+  return run;
+}
+
 export function currentNode(run: RunState): MapNode | undefined {
   return run.at ? findNode(run.map, run.at) : undefined;
 }
@@ -114,7 +128,8 @@ export function reachable(run: RunState): MapNode[] {
 
 /** Data the run's games use: the base data with campaign rules and the run's relics. */
 export function runData(run: RunState, base: GameData): GameData {
-  return campaignData(base, run.relics);
+  const data = campaignData(base, run.relics);
+  return run.watch ? watchData(data, run.wave) : data;
 }
 
 export function kingMax(run: RunState, base: GameData): number {
@@ -163,7 +178,7 @@ export function enterNode(run: RunState, base: GameData, nodeId: string): RunSta
  * normal wave is reached, further fights replay the last two (no boss creeps before the boss).
  */
 export function nodeWaves(run: RunState, node: MapNode): [number, number] | null {
-  if (node.kind === 'boss') return node.waves ?? null;
+  if (run.watch || node.kind === 'boss') return node.waves ?? null;
   if (!isFight(node)) return null;
   const offset = (run.act - 1) * ACT_WAVES;
   const last = offset + ACT_WAVES - 1;
@@ -186,14 +201,14 @@ export function nodeBattle(run: RunState, base: GameData): NodeBattle | null {
   const data = runData(run, base);
   const [firstWave, lastWave] = waves;
   const start: CampaignStart = JSON.parse(JSON.stringify(run.army)) as CampaignStart;
-  for (const p of start.players) p.income += incomeAt(firstWave);
+  if (!run.watch) for (const p of start.players) p.income += incomeAt(firstWave);
   const creep = data.waves[firstWave - 1]?.creep ?? '';
   const affix = node.affix && Object.hasOwn(AFFIXES, node.affix) ? AFFIXES[node.affix]!.make(data, creep) : undefined;
   return {
     data,
     seed: seedFor(run.seed, 'battle', node.id),
     node,
-    campaign: { firstWave, lastWave, start, ...(affix ? { affix } : {}) },
+    campaign: { firstWave, lastWave, start, ...(affix ? { affix } : {}), ...(run.watch ? { watch: { ...run.watch } } : {}) },
   };
 }
 
@@ -211,6 +226,12 @@ export function finishBattle(run: RunState, base: GameData, result: BattleResult
   const next = clone(run);
   next.stats.leaks += result.leaks ?? 0;
   if (!result.won || !result.state) {
+    if (next.watch && --next.watch.barricades > 0) {
+      // Retry from the saved build phase. Never keep purchases or gold from a failed attempt.
+      next.watch.retry = true;
+      next.army.king.hp = kingMax(next, base);
+      return next;
+    }
     next.army.king.hp = 0;
     next.status = 'lost';
     return next;
@@ -218,8 +239,14 @@ export function finishBattle(run: RunState, base: GameData, result: BattleResult
   const [firstWave, lastWave] = waves;
   next.wave = Math.max(next.wave, lastWave + 1);
   next.army = JSON.parse(JSON.stringify(result.state)) as CampaignStart;
-  for (const p of next.army.players) p.income = Math.max(0, p.income - incomeAt(firstWave));
   next.stats.waves += lastWave - firstWave + 1;
+  if (next.watch) {
+    delete next.watch.retry;
+    if (lastWave === 1) next.army.players[0]!.fighters.push('rifler');
+    next.status = node.kind === 'boss' ? 'won' : lastWave === 3 ? 'rescue' : 'map';
+    return next;
+  }
+  for (const p of next.army.players) p.income = Math.max(0, p.income - incomeAt(firstWave));
   if (next.relics.includes(PIGGY_BANK)) {
     for (const p of next.army.players) p.gold += Math.min(PIGGY_MAX, Math.floor(p.gold * PIGGY_RATE));
   }
