@@ -21,11 +21,11 @@ export const ABYSS_ABILITIES: Record<string, AbilityDef[]> = {
     { name: 'Stillness Field', kind: 'aura', stat: 'attackSpeed', amount: 0.2, radius: 300, enemies: true },
     { name: 'Quickened Hour', kind: 'aura', stat: 'attackSpeed', amount: 0.15, radius: 150 },
   ],
-  // Two summoned helpers: extra hits on nearby enemies.
-  'dusk-envoy': [{ name: 'Shade Envoys', kind: 'multishot', targets: 2, ratio: 0.5 }],
+  // Two summoned helpers.
+  'dusk-envoy': [{ name: 'Shade Envoys', kind: 'summon', unit: 'dusk-shade', count: 2, radius: 600, label: 'SHADES' }],
   // Three summoned helpers, then a portal blast lowering enemy damage by 18%.
   nullshade: [
-    { name: 'Void Brood', kind: 'multishot', targets: 3, ratio: 0.4 },
+    { name: 'Void Brood', kind: 'summon', unit: 'void-spawn', count: 3, radius: 600, label: 'VOID SPAWN' },
     { name: 'Dread Veil', kind: 'aura', stat: 'damage', amount: 0.12, radius: 450, enemies: true },
   ],
 };

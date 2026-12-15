@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { armorMultiplier } from './damage.ts';
 import { Game, type CampaignConfig, type GameEvent } from './game.ts';
 import { testData } from './testData.ts';
+import { TRANSIT_AREA } from './geometry.ts';
 import type { GameData, Rules } from './types.ts';
 import { STATUS, type AbilityDef } from './abilities.ts';
 
@@ -111,6 +112,31 @@ describe('waves', () => {
     expect(events.some((e) => e.type === 'warp' && aliceFighters.has(e.unitId))).toBe(true);
     // Leak damage carries over into the next wave.
     expect(king.hp).toBeLessThan(king.maxHp);
+  });
+
+  it('leaks walk out of sight for leakDelayMs before they reach the king', () => {
+    const g = newGame(withRules({ leakDelayMs: 3000 }));
+    defend(g, 0);
+    const kingArena = g.arenaOf(1);
+    let leakAt = -1;
+    let leakId = -1;
+    runUntil(g, (ev) => {
+      const leak = ev.find((e) => e.type === 'leak');
+      if (leak?.type === 'leak' && leakAt < 0) [leakAt, leakId] = [g.timeMs, leak.unitId];
+      return leakAt >= 0;
+    });
+    const creep = g.units.get(leakId)!;
+    expect(creep.area).toBe(TRANSIT_AREA);
+    // On the way it neither fights nor ends the wave.
+    runUntil(g, () => g.timeMs >= leakAt + 2900);
+    expect(creep.area).toBe(TRANSIT_AREA);
+    expect(g.phase).toBe('fight');
+    runUntil(g, () => g.timeMs >= leakAt + 3100);
+    expect(creep.area).toBe(kingArena);
+    // The rest of the wave still leaks and hurts the king.
+    runUntil(g, phaseIs('build'));
+    expect(g.players[1]!.leaks).toBe(6);
+    expect(g.king(1).hp).toBeLessThan(g.king(1).maxHp);
   });
 
   it('kings regenerate during the build phase, faster with regen upgrades', () => {
@@ -310,6 +336,29 @@ describe('legion content', () => {
     expect([p.gold, p.lumber, p.rerolls]).toEqual([gold - 30, lumber - 30, 2]);
     expect(g.apply({ type: 'reroll', player: 0 })).toEqual({ ok: false, error: 'no rerolls left' });
     expect(g.apply({ type: 'reroll', player: 1 }).ok).toBe(false);
+  });
+
+  it('prophet shuffle rolls a new roster after each wave; built fighters stay upgradable', async () => {
+    const { LEGION_DATA: d, PROPHET } = await import('../data/legion.ts');
+    const players = [{ id: 'a', name: 'A', team: 0 as const, builder: PROPHET }, { id: 'b', name: 'B', team: 1 as const, builder: 'grove' }];
+    const plain = new Game({ seed: 9, data: d, players });
+    const g = new Game({ seed: 9, data: d, players, prophetShuffle: true });
+    const p = g.players[0]!;
+    // The first roster is the same as in All Prophet.
+    expect(p.fighters).toEqual(plain.players[0]!.fighters);
+    const first = [...p.fighters];
+    const built = first.find((id) => d.units[id]!.upgradesTo?.length)!;
+    expect(g.apply({ type: 'build', player: 0, unit: built, col: 0, row: 4 }).ok).toBe(true);
+    expect(g.apply({ type: 'reroll', player: 0 }).ok).toBe(true);
+    runUntil(g, phaseIs('fight'));
+    runUntil(g, phaseIs('build'));
+    expect(p.fighters).not.toEqual(first);
+    expect(p.fighters.map((id) => d.units[id]!.tier)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(p.rerolls).toBe(0);
+    expect(g.players[1]!.fighters).toEqual(d.builders.grove!.fighters);
+    const unit = fightersOf(g, 0).find((u) => u.def === built)!;
+    p.gold = 10_000;
+    expect(g.apply({ type: 'upgrade', player: 0, unitId: unit.id, to: d.units[built]!.upgradesTo![0]! }).ok).toBe(true);
   });
 
   it('bots play the prophet', async () => {
@@ -578,6 +627,21 @@ describe('abilities', () => {
     expect(thorn).toBeDefined();
   });
 
+  it('a thorns aura makes melee allies return damage, small shares included', () => {
+    const data = testData();
+    data.units.sprout = { ...data.units.sprout!, hp: 3000 };
+    // The ward stands at the back and is never hit itself; the sprout has no thorns of its own.
+    data.units.archer = { ...data.units.archer!, abilities: [{ name: 'Ward', kind: 'aura', stat: 'thorns', amount: 0.05, radius: 2000 }] };
+    const g = newGame(data);
+    g.apply({ type: 'build', player: 0, unit: 'sprout', col: 0, row: 2 });
+    g.apply({ type: 'build', player: 0, unit: 'archer', col: 4, row: 2 });
+    const sprout = fightersOf(g, 0).find((u) => u.def === 'sprout')!;
+    // A grub hit (5-7, minus armor) returns well under 1 HP, but it still lands.
+    const events = runUntil(g, (ev) => ev.some((e) => e.type === 'damage' && e.sourceId === sprout.id && e.amount < 1), 8000);
+    const reflect = events.find((e) => e.type === 'damage' && e.sourceId === sprout.id && e.amount < 1);
+    expect(reflect && reflect.type === 'damage' && reflect.amount).toBeGreaterThan(0);
+  });
+
   it('novas blast every enemy nearby', () => {
     const g = withArcher([{ name: 'Quake', kind: 'nova', damage: 5, radius: 2000, cooldownMs: 500 }]);
     // A nova once several creeps have spawned hits all of them in the same tick.
@@ -599,6 +663,109 @@ describe('legion abilities', () => {
     const { FIGHTER_ABILITIES } = await import('../data/abilities.ts');
     const { LEGION_DATA } = await import('../data/legion.ts');
     for (const id of Object.keys(FIGHTER_ABILITIES)) expect(LEGION_DATA.units[id]?.abilities?.length).toBeGreaterThan(0);
+  });
+
+  it('summon helpers that exist and that no builder can build', async () => {
+    const { LEGION_DATA: d } = await import('../data/legion.ts');
+    const buildable = new Set(Object.values(d.builders).flatMap((b) => b.fighters));
+    const summons = Object.values(d.units).flatMap((u) => (u.abilities ?? []).filter((a) => a.kind === 'summon'));
+    expect(summons.length).toBeGreaterThanOrEqual(7);
+    for (const a of summons) {
+      if (a.kind !== 'summon') continue;
+      const helper = d.units[a.unit];
+      expect(helper, a.unit).toBeDefined();
+      expect(buildable.has(a.unit)).toBe(false);
+      expect(helper!.tier ?? helper!.goldCost ?? helper!.food).toBeUndefined();
+    }
+  });
+});
+
+describe('ascended fighters (second upgrade stage)', () => {
+  it('follow their final upgrade, cost what was put in and grow by STAT_GROWTH', async () => {
+    const { LEGION_DATA: d } = await import('../data/legion.ts');
+    const { ASCENSIONS, STAT_GROWTH } = await import('../data/ascended.ts');
+    for (const a of ASCENSIONS) {
+      const from = d.units[a.from]!;
+      const up = d.units[a.id]!;
+      expect(from.upgradesTo).toContain(a.id);
+      expect([up.tier, up.upgradesTo, up.morph]).toEqual([undefined, undefined, undefined]);
+      expect(up.hp / from.hp).toBeCloseTo(1 + STAT_GROWTH, 1);
+      expect(up.food).toBe((from.food ?? 0) + 1);
+    }
+    // Not in any roster or morph pool: only reachable by upgrading.
+    const buildable = new Set(Object.values(d.builders).flatMap((b) => b.fighters));
+    for (const a of ASCENSIONS) expect(buildable.has(a.id)).toBe(false);
+  });
+
+  it('upgrade cogling -> gearknight -> cog templar in a game', async () => {
+    const { LEGION_DATA: d } = await import('../data/legion.ts');
+    const g = new Game({ seed: 1, data: d, players: [{ id: 'a', name: 'A', team: 0, builder: 'clockwork' }, { id: 'b', name: 'B', team: 1, builder: 'grove' }] });
+    const p = g.players[0]!;
+    p.gold = 1000;
+    p.foodCap = 50;
+    expect(g.apply({ type: 'build', player: 0, unit: 'cogling', col: 0, row: 0 }).ok).toBe(true);
+    const u = fightersOf(g, 0)[0]!;
+    expect(g.apply({ type: 'upgrade', player: 0, unitId: u.id, to: 'gearknight' }).ok).toBe(true);
+    expect(g.apply({ type: 'upgrade', player: 0, unitId: u.id, to: 'cog-templar' }).ok).toBe(true);
+    expect([u.def, u.invested, p.gold]).toEqual(['cog-templar', 25 + 125 + 150, 1000 - 300]);
+  });
+});
+
+describe('summons', () => {
+  function withSummoner(summon: Partial<Extract<AbilityDef, { kind: 'summon' }>> = {}) {
+    const data = testData();
+    data.units.imp = {
+      id: 'imp', name: 'Imp', hp: 100, armor: 0, armorType: 'light', moveSpeed: 270, radius: 14,
+      attack: { damage: [30, 30], cooldownMs: 500, range: 90, type: 'normal' },
+    };
+    data.units.archer = { ...data.units.archer!, abilities: [{ name: 'Call', kind: 'summon', unit: 'imp', count: 2, radius: 2000, label: 'IMPS', ...summon }] };
+    const g = newGame(data);
+    g.apply({ type: 'build', player: 0, unit: 'archer', col: 0, row: 4 });
+    return g;
+  }
+  const helpers = (g: Game) => [...g.units.values()].filter((u) => u.summoner !== undefined);
+
+  it('call their helpers once per wave; the helpers fight for the owner and vanish at wave end', () => {
+    const g = withSummoner();
+    const archer = fightersOf(g, 0)[0]!;
+    const events = runUntil(g, () => helpers(g).length > 0);
+    expect(events.filter((e) => e.type === 'effect' && e.effect === 'summon')).toHaveLength(2);
+    for (const h of helpers(g)) expect([h.kind, h.owner, h.team, h.summoner, h.area]).toEqual(['fighter', 0, 0, archer.id, archer.area]);
+    // No second call in the same wave, even after the helpers fell.
+    const fight = runUntil(g, phaseIs('build'));
+    expect(fight.filter((e) => e.type === 'effect' && e.effect === 'summon')).toHaveLength(0);
+    expect(fight.some((e) => e.type === 'gold' && e.reason === 'bounty' && e.player === 0)).toBe(true);
+    // Gone after the wave, not revived on the grid; food untouched.
+    expect(helpers(g)).toHaveLength(0);
+    expect(fightersOf(g, 0)).toHaveLength(1);
+    expect(g.foodUsed(0)).toBe(0);
+    // The next wave calls them again.
+    runUntil(g, phaseIs('fight'));
+    runUntil(g, () => helpers(g).length > 0);
+    expect(helpers(g)).toHaveLength(2);
+  });
+
+  it('respect cooldown, cap and lifetime', () => {
+    const g = withSummoner({ count: 1, cooldownMs: 1000, durationMs: 1500, max: 1 });
+    runUntil(g, () => helpers(g).length > 0);
+    const first = helpers(g)[0]!;
+    const born = g.timeMs;
+    // The cap holds while it stands; it leaves when its time is up, then the next one comes.
+    runUntil(g, () => !g.units.has(first.id) || g.phase !== 'fight');
+    expect(g.timeMs - born).toBeLessThanOrEqual(1500);
+    expect(helpers(g).length).toBeLessThanOrEqual(1);
+    runUntil(g, () => helpers(g).length > 0 || g.phase !== 'fight');
+    if (g.phase === 'fight') expect(helpers(g)[0]!.id).not.toBe(first.id);
+  });
+
+  it('replay identically', () => {
+    const play = () => {
+      const g = withSummoner({ cooldownMs: 2000, durationMs: 3000, max: 3 });
+      defend(g, 1);
+      runUntil(g, phaseIs('build'));
+      return JSON.stringify([...g.units.values()]) + g.timeMs;
+    };
+    expect(play()).toBe(play());
   });
 });
 

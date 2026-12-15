@@ -11,7 +11,7 @@ import {
   finishBattle,
   nodeBattle,
   type AttackType,
-  type AuraStat,
+  type AuraTotals,
   type GameData,
   type GameEvent,
   type KingStat,
@@ -24,6 +24,7 @@ import { DIR, KING_SPRITES, UNIT_SPRITES, spriteKey, type FxKey, type SoundKey }
 import { CANVAS_W, FIELD_H, FIELD_TOP, FIELD_ZOOM as HUD_FIELD_ZOOM, SCALE, SHOWCASE, UI_ZOOM, VIEW_W } from '../layout.ts';
 import { SHOWCASE_FIELD, showcaseParams, type ShowcaseScene } from '../showcase/ShowcaseScene.ts';
 import { ellipseTexture } from '../render/ellipse.ts';
+import { AURA_GLOW, DEBUFF_GLOW, activeAuras, auraTotals, carriedAura } from '../render/auras.ts';
 import { FieldMap, LANE_PX, MAP_GAP, type MapSlot } from '../render/fieldMap.ts';
 import { FX_SOUND, SHOT_SOUND, sfx } from '../audio/sfx.ts';
 import { clearRejoin } from '../net/rejoin.ts';
@@ -42,7 +43,6 @@ import { ME_COLOR, seatColor } from '../ui/playerColors.ts';
 import { FONT } from './BootScene.ts';
 import type { UiLink, UiScene } from './UiScene.ts';
 
-const AURA_GLOW: Record<AuraStat, number> = { damage: 0xff6040, armor: 0x60a0ff, attackSpeed: 0xffe060, regen: 0x60ff90 };
 /** Canvas pixels per field pixel; showcase clips zoom in closer. */
 const FIELD_ZOOM = SHOWCASE ? SHOWCASE_FIELD.zoom : HUD_FIELD_ZOOM;
 /** Visible battlefield size in field pixels at the camera zoom. */
@@ -69,6 +69,13 @@ const ATTACKER_SCALE = 0.75;
 /** Nova effects by ability name, else by the caster's attack type. */
 const NOVA_FX: Record<string, FxKey> = { Torrent: 'waterpillar', Shockwave: 'rockspike', 'Royal Stomp': 'rockspike', 'Plague Cloud': 'magic' };
 const GLOW_FX = new Set<FxKey>(['explosion', 'spark', 'magic', 'boost', 'thunder', 'cut', 'claw', 'clawdouble', 'cutdouble', 'slashcurved', 'spirit', 'holy']);
+/**
+ * The pack's effects come in very different sizes (rock spike 54x48 against a 16x16 unit): the big
+ * ones are drawn smaller so a fight stays readable. Call sites scale on top of this.
+ */
+const FX_SIZE: Partial<Record<FxKey, number>> = { rockspike: 0.55, boost: 0.6, water: 0.7, waterpillar: 0.7, explosion: 0.7, ice: 0.8, frost: 0.8, magic: 0.8, rock: 0.8 };
+/** Melee marks of creeps and sends: a swarm would otherwise bury what it is chewing on. */
+const SWARM_FX = 0.6;
 /** Pause between two hit flashes on the same unit. */
 const FLASH_GAP_MS = 250;
 /** Hit flash of the local player's own units. */
@@ -143,6 +150,8 @@ export class BattleScene extends Phaser.Scene {
   /** Touch on the battlefield until release; `panned` once it moved far enough to be a swipe. */
   private touchStart: { x: number; y: number; panned: boolean } | null = null;
   private leaksAtWaveStart: number[] = [];
+  /** The local Prophet's roster when the wave began (Prophet Shuffle rolls a new one after it). */
+  private rosterAtWaveStart = '';
   private lastPhase: string = 'build';
   /** Camera centre (field px) and until when manual panning overrides the auto camera. */
   private camX = LANE_PX.w - VIEW_FIELD_W / 2;
@@ -163,6 +172,10 @@ export class BattleScene extends Phaser.Scene {
   private selRing!: Phaser.GameObjects.Ellipse;
   /** HP bars of all units, redrawn each frame in one object (one per unit would cost a draw call each). */
   private hpBars!: Phaser.GameObjects.Graphics;
+  /** Aura totals on the units on screen, recomputed every frame for the buff pips. */
+  private readonly auraMap = new Map<number, AuraTotals>();
+  /** Damage too small to show yet, per target (shown once it reaches 1). */
+  private readonly damageCarry = new Map<number, number>();
   private trails!: SwingTrails;
   private selArrow!: Phaser.GameObjects.Triangle;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -282,6 +295,7 @@ export class BattleScene extends Phaser.Scene {
         pickSlot: (i) => this.slotKey(i),
         pickMode: (mode) => this.pickMode(mode),
         startWave: () => this.startWave(),
+        toggleReady: () => this.toggleReady(),
         toggleTypeChart: () => this.ui.toggleTypeChart(),
         upgrade: (to) => this.upgradeSelected(to),
         sell: () => this.sellSelected(),
@@ -295,6 +309,7 @@ export class BattleScene extends Phaser.Scene {
         hoverUnit: this.hoverUnit,
         slotMode: this.mode,
         sendPage: this.sendPage,
+        ready: this.session.readyState(),
       }),
     };
     this.scene.launch('ui', link);
@@ -562,6 +577,7 @@ export class BattleScene extends Phaser.Scene {
     key('keydown-R', () => this.session.game.phase === 'over' && this.playAgain());
     key('keydown-ENTER', () => this.campaign && this.session.game.phase === 'over' && this.toMenu());
     key('keydown-U', () => this.upgradeSelected());
+    key('keydown-L', () => (this.session.game.pve ? this.startWave() : this.toggleReady()));
     key('keydown-DELETE', () => this.sellSelected());
     key('keydown-BACKSPACE', () => this.sellSelected());
     // Tab 3's buys also work from the other tabs.
@@ -674,6 +690,19 @@ export class BattleScene extends Phaser.Scene {
   private startWave(): void {
     this.selectedBuild = null;
     this.feedback(this.session.send({ type: 'startWave' }), 'WAVE STARTS!', 'click');
+  }
+
+  /** Done building: solo the wave starts now, online once every player is ready (click again to take it back). */
+  private toggleReady(): void {
+    if (this.session.game.phase !== 'build') return;
+    const st = this.session.readyState();
+    if (!st) {
+      this.selectedBuild = null;
+      return this.feedback(this.session.setReady(true), 'WAVE STARTS!', 'click');
+    }
+    const ready = !st.me;
+    if (ready) this.selectedBuild = null;
+    this.feedback(this.session.setReady(ready), ready ? `READY ${st.ready + 1}/${st.humans}` : 'NOT READY', 'click');
   }
 
   /** A command card slot arms a fighter for placement, sends a merc or buys an upgrade, depending on the slot mode. */
@@ -826,6 +855,10 @@ export class BattleScene extends Phaser.Scene {
       const u = game.units.get(id);
       if (!u || u.def !== view.def) this.destroyView(id, view);
     }
+    // Who stands in which aura, with the sim's rule (areas off screen draw nothing).
+    const onScreen: UnitState[] = [];
+    for (const u of game.units.values()) if (this.shown.has(u.area)) onScreen.push(u);
+    auraTotals(game, onScreen, this.auraMap);
     for (const u of game.units.values()) {
       const view = this.views.get(u.id) ?? this.createView(u);
       const visible = this.shown.has(u.area);
@@ -834,6 +867,8 @@ export class BattleScene extends Phaser.Scene {
       view.ring?.setVisible(visible && !u.dead);
       view.ownerRing?.setVisible(visible && !u.dead);
       if (!visible) continue;
+      // Kings learn their auras mid-game: their ring appears then.
+      if (!view.ring && u.kind === 'king' && !u.dead) view.ring = this.auraRing(u, view.scale);
       const pos = this.session.interpolated(u.id)!;
       const s = this.toField(u.area, pos.x, pos.y);
       // Jumps (back to the grid after a wave, warps) are no walking: they keep the facing and speed.
@@ -926,20 +961,24 @@ export class BattleScene extends Phaser.Scene {
     const owned = u.kind === 'fighter' || u.kind === 'merc';
     const color = seatColor(this.session.game, u.owner, this.me);
     const ownerRing = owned ? this.add.image(0, 0, ellipseTexture(this, 14 * scale, 5 * scale, 0.3, 0.9)).setTint(color) : undefined;
-    // Aura carriers get a pulsing ring at their feet in the colour of what the aura does.
-    const aura = this.session.game.def(u).abilities?.find((a) => a.kind === 'aura');
-    let ring: Phaser.GameObjects.Image | undefined;
-    if (aura?.kind === 'aura') {
-      ring = this.add
-        .image(0, 0, ellipseTexture(this, 26 * scale, 9 * scale, 0.45))
-        .setTint(aura.enemies ? 0xb050ff : AURA_GLOW[aura.stat])
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({ targets: ring, alpha: 0.12, scaleX: 1.25, scaleY: 1.25, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    }
+    const ring = this.auraRing(u, scale);
     // Fighters face the incoming creeps (left), attackers face the king (right).
     const view = { sprite, shadow, ring, ownerRing, def: u.def, lastX: this.toField(u.area, u.x, u.y).x, speed: 0, attackUntil: 0, facingRight: u.kind !== 'fighter', faceDown: u.kind === 'fighter', fought: false, flashUntil: 0, scale, recoil: { lunge: 0, squash: 1, hop: 0 } };
     this.views.set(u.id, view);
     return view;
+  }
+
+  /** Aura carriers get a pulsing ring at their feet in the colour of what the aura does. */
+  private auraRing(u: UnitState, scale: number): Phaser.GameObjects.Image | undefined {
+    const aura = carriedAura(this.session.game, u);
+    if (!aura) return undefined;
+    const king = u.kind === 'king';
+    const ring = this.add
+      .image(0, 0, ellipseTexture(this, king ? 44 : 26 * scale, king ? 14 : 9 * scale, 0.45))
+      .setTint(aura.enemies ? DEBUFF_GLOW : AURA_GLOW[aura.stat])
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: ring, alpha: 0.12, scaleX: 1.25, scaleY: 1.25, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    return ring;
   }
 
   /** Fighters step in front of the crowd while they strike, so a swarmed tank's attacks stay visible. */
@@ -989,14 +1028,29 @@ export class BattleScene extends Phaser.Scene {
 
   private drawHpBar(u: UnitState, view: UnitView, x: number, y: number): void {
     const g = this.hpBars;
+    if (u.dead || u.kind === 'king') return;
     // Creeps and sends always show their HP; own fighters only once hurt.
     const attacker = u.kind === 'creep' || u.kind === 'merc';
-    if (u.dead || u.kind === 'king' || (!attacker && u.hp >= u.maxHp)) return;
+    const bar = attacker || u.hp < u.maxHp;
     const w = Math.round(12 * view.scale);
     const top = Math.round(y) - Math.round(16 * view.scale) - 3;
-    g.fillStyle(0x000000, 0.8).fillRect(Math.round(x) - w / 2 - 1, top - 1, w + 2, 3);
-    const ratio = Math.max(0, u.hp / u.maxHp);
-    g.fillStyle(ratio > 0.5 ? 0x60e060 : ratio > 0.25 ? 0xe0c040 : 0xe04040, 1).fillRect(Math.round(x) - w / 2, top, Math.ceil(w * ratio), 1);
+    const left = Math.round(x) - w / 2;
+    if (bar) {
+      g.fillStyle(0x000000, 0.8).fillRect(left - 1, top - 1, w + 2, 3);
+      const ratio = Math.max(0, u.hp / u.maxHp);
+      g.fillStyle(ratio > 0.5 ? 0x60e060 : ratio > 0.25 ? 0xe0c040 : 0xe04040, 1).fillRect(left, top, Math.ceil(w * ratio), 1);
+    }
+    // One small pip per stat an aura changes on this unit, in the aura's colour (purple: an enemy
+    // debuff aura): above the bar, or where the bar would be.
+    const pips = activeAuras(this.auraMap.get(u.id));
+    if (!pips.length) return;
+    const py = bar ? top - 4 : top - 1;
+    let px = Math.round(x) - (pips.length * 3 - 1) / 2;
+    for (const p of pips) {
+      g.fillStyle(0x000000, 0.7).fillRect(px - 0.5, py - 0.5, 3, 3);
+      g.fillStyle(p.color, 1).fillRect(px, py, 2, 2);
+      px += 3;
+    }
   }
 
   // ---- events & effects ---------------------------------------------------------
@@ -1043,7 +1097,7 @@ export class BattleScene extends Phaser.Scene {
         // doesn't bury what it is chewing on.
         const { impact, ...shot } = attackStyle(game.data, def);
         sfx(this, ranged ? SHOT_SOUND[shot.shot ?? 'arrow'] : (FX_SOUND[impact ?? 'cut'] ?? 'hit'));
-        if (!ranged) this.playFx(impact ?? 'cut', to.x, to.y - 6);
+        if (!ranged) this.playFx(impact ?? 'cut', to.x, to.y - 6, a.kind === 'fighter' ? 1 : SWARM_FX);
         else {
           // The sim deals the damage when the shot lands, so fly for exactly that long.
           const area = a.area;
@@ -1072,9 +1126,20 @@ export class BattleScene extends Phaser.Scene {
           view.flashUntil = this.time.now + 70;
         }
         if (!digits) return;
+        // Tiny hits (thorns on weak early creeps, a slow poison) add up per unit until they show as
+        // at least 1, instead of a row of zeros.
+        let amount = ev.amount;
+        if (amount < 1) {
+          amount += this.damageCarry.get(ev.targetId) ?? 0;
+          if (amount < 1) {
+            this.damageCarry.set(ev.targetId, amount);
+            return;
+          }
+          this.damageCarry.delete(ev.targetId);
+        }
         const p = this.session.interpolated(ev.targetId) ?? at;
         const s = this.toField(area, p.x, p.y);
-        this.damageNumber(s.x, s.y - 18, Math.round(ev.amount));
+        this.damageNumber(s.x, s.y - 18, Math.round(amount));
         return;
       }
       case 'death': {
@@ -1117,6 +1182,7 @@ export class BattleScene extends Phaser.Scene {
         }
         const prev = this.lastPhase;
         this.lastPhase = ev.phase;
+        this.damageCarry.clear();
         if (ev.phase === 'arena') {
           this.ui.showBanner(['ARENA BATTLE!', 'ALL ARMIES CLASH'], 2000);
           // Showcase clips stay on their lane.
@@ -1126,6 +1192,7 @@ export class BattleScene extends Phaser.Scene {
         if (ev.phase === 'build' && prev !== 'fight') return; // after the arena: its own banner said it all
         if (ev.phase === 'fight') {
           this.leaksAtWaveStart = game.players.map((p) => p.leaks);
+          this.rosterAtWaveStart = game.players[this.me]!.fighters.join();
           sfx(this, 'wave');
           const wave = game.data.waves[ev.wave - 1]!;
           this.ui.showBanner([`WAVE ${ev.wave}`, `${wave.count}X ${game.data.units[wave.creep]!.name.toUpperCase()}`]);
@@ -1140,7 +1207,9 @@ export class BattleScene extends Phaser.Scene {
           this.ui.showSummary([{ text: `WAVE ${ev.wave - 1} CLEARED`, color: 0xfff080 }, ...rows]);
           // After a boss wave this build phase ends in the arena battle.
           const rules = game.data.rules;
+          const shuffled = this.isProphet() && this.rosterAtWaveStart !== '' && game.players[this.me]!.fighters.join() !== this.rosterAtWaveStart;
           if (rules.arenaWaves.includes(ev.wave - 1)) this.ui.showBanner([`ARENA BATTLE IN ${Math.round(rules.arenaBuildMs / 1000)}S`, 'BUILD UP FOR IT!'], 2500);
+          else if (shuffled) this.ui.showBanner(['NEW FIGHTERS!', 'THE PROPHET ROLLED AGAIN'], 1800);
         }
         return;
       }
@@ -1158,10 +1227,14 @@ export class BattleScene extends Phaser.Scene {
         } else if (ev.effect === 'heal') {
           this.playFx('boost', s.x, s.y - 10);
           sfx(this, 'heal');
-          this.fieldText(s.x, s.y - 20, `+${ev.amount}`, 0x70ff90);
+          this.fieldText(s.x, s.y - 20, `+${Math.round(ev.amount ?? 0)}`, 0x70ff90);
         } else if (ev.effect === 'nova') {
           this.novaFx(ev.unitId, s.x, s.y);
           sfx(this, 'nova');
+        } else if (ev.effect === 'summon') {
+          // A summoned helper appears (or its time is up) in a puff.
+          this.playFx('smoke', s.x, s.y - 8, 0.8);
+          sfx(this, 'magic', 0.6);
         } else {
           this.playFx('explosion', s.x, s.y - 6, 0.6);
           sfx(this, 'explosion', 0.7);
@@ -1193,11 +1266,11 @@ export class BattleScene extends Phaser.Scene {
     const nova = [...(game.def(u).abilities ?? []), ...u.granted].find((a) => a.kind === 'nova');
     const key: FxKey = (nova && NOVA_FX[nova.name]) ?? (u.kind === 'king' ? 'rockspike' : NOVA_FX_BY_TYPE[game.def(u).attack.type]);
     const radius = (nova?.kind === 'nova' ? nova.radius : 300) * SCALE;
-    this.playFx(key, x, y - 10, 1.5);
-    for (let i = 0; i < 8; i++) {
-      const angle = (i / 8) * Math.PI * 2;
+    this.playFx(key, x, y - 10);
+    for (let i = 0; i < 6; i++) {
+      const angle = (i / 6) * Math.PI * 2;
       // The field is seen from the side: squash the ring vertically.
-      this.time.delayedCall(40 * i, () => this.playFx(key, x + Math.cos(angle) * radius * 0.8, y - 8 + Math.sin(angle) * radius * 0.4));
+      this.time.delayedCall(50 * i, () => this.playFx(key, x + Math.cos(angle) * radius * 0.8, y - 8 + Math.sin(angle) * radius * 0.4, 0.6));
     }
     this.shake(140, 0.004);
   }
@@ -1208,7 +1281,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private playFx(key: FxKey, x: number, y: number, scale = 1): void {
-    const fx = this.add.sprite(Math.round(x), Math.round(y), `fx-${key}`).setDepth(10000).setScale(scale);
+    const fx = this.add.sprite(Math.round(x), Math.round(y), `fx-${key}`).setDepth(10000).setScale(scale * (FX_SIZE[key] ?? 1));
     // Light effects glow additively; solid ones (smoke, rock, water, ice) would wash out into white blobs.
     // Glowing ones draw one layer up so each blend mode stays one batch.
     if (GLOW_FX.has(key)) fx.setBlendMode(Phaser.BlendModes.ADD).setDepth(10000.5);
@@ -1322,7 +1395,7 @@ export class BattleScene extends Phaser.Scene {
   }
 }
 
-/** Dev deep link: `?builder=grove&size=2&mode=ar` (ap, ar, sd, apr) starts a solo game directly. */
+/** Dev deep link: `?builder=grove&size=2&mode=ar` (ap, ar, sd, apr, aps) starts a solo game directly. */
 /** Dev aid: `?fast` shortens build phases for quick playtests. */
 function devData(data: GameData): GameData {
   if (!new URLSearchParams(location.search).has('fast')) return data;

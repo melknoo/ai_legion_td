@@ -23,6 +23,6 @@ export const WARCLAN_ABILITIES: Record<string, AbilityDef[]> = {
   // Hammer throw: 300 damage + 3 s stun; summons a burning volcano spawn.
   'ashstorm-khan': [
     { name: 'Thunder Maul', kind: 'stun', chance: 0.15, durationMs: 2000 },
-    { name: 'Magma Rift', kind: 'nova', damage: 40, radius: 250, cooldownMs: 3000 },
+    { name: 'Magma Rift', kind: 'summon', unit: 'magma-spawn', count: 1, radius: 450, label: 'MAGMA SPAWN' },
   ],
 };

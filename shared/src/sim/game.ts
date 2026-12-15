@@ -1,9 +1,9 @@
 import { computeDamage } from './damage.ts';
-import { ARENA, CELL, LANE, cellCenter, isValidCell } from './geometry.ts';
+import { ARENA, CELL, LANE, TRANSIT_AREA, cellCenter, isValidCell } from './geometry.ts';
 import { Rng } from './rng.ts';
 import { MELEE_RANGE, type GameData, type KingStat, type Phase, type TeamId, type UnitDef, type UnitKind } from './types.ts';
 import type { GameView } from './view.ts';
-import { STATUS, type AbilityDef, type AuraStat, type Buff, type BuffKind, type EffectKind } from './abilities.ts';
+import { NO_AURA, STATUS, sumAuras, type AbilityDef, type AuraTotals, type Buff, type BuffKind, type EffectKind } from './abilities.ts';
 
 export const TICK_MS = 50;
 /** Ranged shots fly this many world units per second; damage lands on impact. */
@@ -27,6 +27,8 @@ export interface GameConfig {
   data: GameData;
   /** Campaign node (PvE): team 0 only, a slice of the waves, optionally resumed from a snapshot. */
   campaign?: CampaignConfig;
+  /** Prophet Shuffle mode: every Prophet rolls a whole new roster after each wave. */
+  prophetShuffle?: boolean;
 }
 
 /** A placed fighter in a campaign snapshot: enough to rebuild it in a fresh game. */
@@ -142,6 +144,10 @@ export interface UnitState {
   granted: AbilityDef[];
   /** STATUS bit flags of active debuffs. */
   status: number;
+  /** Summoned helpers: the caster's id (only set on them). They vanish at death and wave end. */
+  summoner?: number;
+  /** Summoned helpers with a lifetime: when they vanish. */
+  expiresAtMs?: number;
 }
 
 export type Command =
@@ -176,7 +182,6 @@ export type GameEvent =
 export type CommandResult = { ok: true } | { ok: false; error: string };
 
 const NO_MODS: UnitMods = { hp: 0, damage: 0, regen: 0, armor: 0, attackSpeed: 0 };
-const NO_AURA: Record<AuraStat, number> = { damage: 0, armor: 0, attackSpeed: 0, regen: 0 };
 /** Poison deals its damage in steps of this length. */
 /** Bosses keep stuns and slows only this long (the original: "reduced greatly on bosses"). */
 const BOSS_CC_FACTOR = 0.25;
@@ -195,6 +200,13 @@ interface Shot {
   landsAtMs: number;
   ratio: number;
   primary: boolean;
+}
+
+/** A leaked attacker on its way to the king's arena. */
+interface Transit {
+  unitId: number;
+  arena: number;
+  atMs: number;
 }
 
 export class Game implements GameView {
@@ -227,14 +239,18 @@ export class Game implements GameView {
   private finaleGapS = 0;
   private nextFinaleBatchMs = 0;
   /** Aura bonuses per unit, recomputed every fight tick. */
-  private readonly auras = new Map<number, Record<AuraStat, number>>();
+  private readonly auras = new Map<number, AuraTotals>();
   private shots: Shot[] = [];
+  private transit: Transit[] = [];
   /** Campaign node settings; null in the classic modes. */
   readonly campaign: CampaignConfig | null;
+  /** Prophet Shuffle: its own random stream, so the rest of the game rolls as in All Prophet. */
+  private readonly shuffleRng: Rng | null;
 
   constructor(config: GameConfig) {
     this.data = config.data;
     this.rng = new Rng(config.seed);
+    this.shuffleRng = config.prophetShuffle ? new Rng((config.seed ^ 0x9e3779b9) >>> 0) : null;
     const r = this.data.rules;
     this.players = config.players.map((p, index) => ({
       index,
@@ -350,6 +366,14 @@ export class Game implements GameView {
   /** Campaign: the lone player ends the build phase; the wave starts with the next tick. */
   private startWave(): CommandResult {
     if (!this.pve) return fail('campaign only');
+    return this.endBuildPhase();
+  }
+
+  /**
+   * Ends the build phase now; the wave (or the arena battle) starts with the next tick. Not a
+   * player command: the server calls it once every human player is ready, solo games when theirs is.
+   */
+  endBuildPhase(): CommandResult {
     if (this.phase !== 'build') return fail('wave is running');
     this.phaseEndsAtMs = this.timeMs;
     return { ok: true };
@@ -431,8 +455,21 @@ export class Game implements GameView {
   }
 
   /** Prophet roster: one random base fighter per tier. */
-  private rollRoster(): string[] {
-    return [1, 2, 3, 4, 5, 6].flatMap((tier) => this.rng.pick(this.morphPool(tier)) ?? []);
+  private rollRoster(rng = this.rng): string[] {
+    return [1, 2, 3, 4, 5, 6].flatMap((tier) => rng.pick(this.morphPool(tier)) ?? []);
+  }
+
+  /**
+   * Prophet Shuffle: after each wave every Prophet gets a fresh roster and its rerolls back.
+   * Fighters already on the grid stay and can still be upgraded and sold.
+   */
+  private shuffleRosters(): void {
+    if (!this.shuffleRng) return;
+    for (const p of this.players) {
+      if (!this.data.builders[p.builder]?.random) continue;
+      p.fighters = this.rollRoster(this.shuffleRng);
+      p.rerolls = 0;
+    }
   }
 
   /** Prophets swap their whole roster for a fresh roll; each reroll costs more than the last. */
@@ -596,8 +633,9 @@ export class Game implements GameView {
   private endFight(): void {
     const r = this.data.rules;
     for (const u of [...this.units.values()]) {
-      if (u.kind === 'creep' || u.kind === 'merc') this.remove(u);
+      if (u.kind === 'creep' || u.kind === 'merc' || u.summoner !== undefined) this.remove(u);
     }
+    this.transit = [];
     this.restoreUnits();
     const bonus = this.data.waves[this.wave - 1]?.levelBonus ?? 0;
     for (const p of this.players) {
@@ -619,6 +657,7 @@ export class Game implements GameView {
     this.wave++;
     if (this.campaign && this.wave > this.campaign.lastWave) return this.gameOver(0);
     if (this.wave > this.data.waves.length) return this.finish();
+    this.shuffleRosters();
     this.startBuild(arena);
   }
 
@@ -689,6 +728,7 @@ export class Game implements GameView {
     this.landShots();
     for (const u of [...this.units.values()]) {
       if (u.dead || u.area !== area) continue;
+      if (this.expired(u)) continue;
       u.cooldownMs = Math.max(0, u.cooldownMs - TICK_MS);
       this.tickBuffs(u);
       if (u.dead || this.isStunned(u)) continue;
@@ -708,6 +748,7 @@ export class Game implements GameView {
       this.events.push({ type: 'gold', player: p.index, amount: gold, reason: 'bonus' });
     }
     this.events.push({ type: 'arenaEnd', winner, gold });
+    for (const u of [...this.units.values()]) if (u.summoner !== undefined) this.remove(u);
     this.restoreUnits();
     this.startBuild();
   }
@@ -742,10 +783,12 @@ export class Game implements GameView {
   private stepFight(): void {
     const dt = TICK_MS / 1000;
     this.spawnWave();
+    this.releaseLeaks();
     this.computeAuras();
     this.landShots();
     for (const u of [...this.units.values()]) {
-      if (u.dead) continue;
+      if (u.dead || u.area === TRANSIT_AREA) continue;
+      if (this.expired(u)) continue;
       const def = this.def(u);
       const regen = (def.hpRegen ?? 0) + u.mods.regen + this.aura(u).regen;
       if (regen) u.hp = Math.min(u.maxHp, u.hp + regen * dt);
@@ -924,6 +967,9 @@ export class Game implements GameView {
     // Thorns punish melee attackers.
     if (sd.attack.range <= MELEE_RANGE && !source.dead) {
       for (const a of this.abilitiesOf(target)) if (a.kind === 'thorns') this.dealDamage(target, source, amount * a.ratio);
+      // Thorns auras of allies nearby come on top.
+      const ward = this.aura(target).thorns;
+      if (ward > 0 && !source.dead) this.dealDamage(target, source, amount * ward);
     }
   }
 
@@ -948,27 +994,14 @@ export class Game implements GameView {
     return u.granted.length ? [...(own ?? []), ...u.granted] : (own ?? []);
   }
 
-  private aura(u: UnitState): Record<AuraStat, number> {
+  private aura(u: UnitState): Readonly<AuraTotals> {
     return this.auras.get(u.id) ?? NO_AURA;
   }
 
   /** Sums every aura onto the units around its carrier (allies, or enemies for debuff auras). */
   private computeAuras(): void {
-    this.auras.clear();
     const all = [...this.units.values()];
-    for (const c of all) {
-      if (c.dead) continue;
-      for (const a of this.abilitiesOf(c)) {
-        if (a.kind !== 'aura') continue;
-        for (const o of all) {
-          if (o.dead || o.area !== c.area || (a.enemies ? o.team === c.team : o.team !== c.team)) continue;
-          if (Math.hypot(o.x - c.x, o.y - c.y) > a.radius) continue;
-          const m = this.auras.get(o.id) ?? { ...NO_AURA };
-          m[a.stat] += a.enemies ? -a.amount : a.amount;
-          this.auras.set(o.id, m);
-        }
-      }
-    }
+    sumAuras(all, all, (u) => this.abilitiesOf(u), this.auras);
   }
 
   private effectiveArmor(u: UnitState): number {
@@ -1019,8 +1052,15 @@ export class Game implements GameView {
   /** Cooldown abilities: heal the most hurt ally, or blast nearby enemies. */
   private useActives(u: UnitState): void {
     this.abilitiesOf(u).forEach((a, i) => {
-      if ((a.kind !== 'heal' && a.kind !== 'nova') || (u.readyAt[i] ?? 0) > this.timeMs) return;
+      if ((a.kind !== 'heal' && a.kind !== 'nova' && a.kind !== 'summon') || (u.readyAt[i] ?? 0) > this.timeMs) return;
       const near = [...this.units.values()].filter((o) => !o.dead && o.area === u.area && Math.hypot(o.x - u.x, o.y - u.y) <= a.radius);
+      if (a.kind === 'summon') {
+        if (!near.some((o) => o.team !== u.team)) return;
+        this.summon(u, a);
+        // Without a cooldown: once per wave (readyAt is cleared when the units are restored).
+        u.readyAt[i] = a.cooldownMs ? this.timeMs + a.cooldownMs : Infinity;
+        return;
+      }
       if (a.kind === 'heal') {
         const ally = near.filter((o) => o.team === u.team && o.maxHp - o.hp >= a.amount * 0.3).sort((p, q) => q.maxHp - q.hp - (p.maxHp - p.hp))[0];
         if (!ally) return;
@@ -1037,6 +1077,30 @@ export class Game implements GameView {
     });
   }
 
+  /** Helpers appear around the caster, up to the ability's cap of living ones. */
+  private summon(caster: UnitState, a: Extract<AbilityDef, { kind: 'summon' }>): void {
+    let room = a.count;
+    if (a.max !== undefined) {
+      let alive = 0;
+      for (const o of this.units.values()) if (o.summoner === caster.id && !o.dead) alive++;
+      room = Math.min(room, a.max - alive);
+    }
+    for (let k = 0; k < room; k++) {
+      const h = this.spawn(a.unit, 'fighter', caster.owner, caster.team, caster.area, caster.x + this.rng.range(-40, 40), caster.y + this.rng.range(-40, 40));
+      h.summoner = caster.id;
+      if (a.durationMs) h.expiresAtMs = this.timeMs + a.durationMs;
+      this.effect('summon', h.id, h, 0);
+    }
+  }
+
+  /** A summoned helper whose time is up vanishes (in a puff, like it came). */
+  private expired(u: UnitState): boolean {
+    if (u.expiresAtMs === undefined || this.timeMs < u.expiresAtMs) return false;
+    this.effect('summon', u.id, u, 0);
+    this.remove(u);
+    return true;
+  }
+
   private effect(effect: EffectKind, unitId: number, at: { area: number; x: number; y: number }, amount: number): void {
     this.events.push({ type: 'effect', effect, unitId, area: at.area, x: at.x, y: at.y, amount });
   }
@@ -1046,6 +1110,8 @@ export class Game implements GameView {
     u.dead = true;
     this.events.push({ type: 'death', unitId: u.id, killerId: killer?.id ?? null, area: u.area, x: u.x, y: u.y });
     if (u.kind === 'king') return this.gameOver(u.team === 0 ? 1 : 0);
+    // Summoned helpers leave no body.
+    if (u.summoner !== undefined) return this.remove(u);
     if (!this.isAttacker(u)) return;
     // Bounty goes to the fighter's owner, wherever the kill happened. King kills and the finale pay nothing.
     const receiver = killer?.kind === 'fighter' ? this.players[killer.owner] : undefined;
@@ -1064,7 +1130,28 @@ export class Game implements GameView {
       u.leaked = true;
     }
     this.events.push({ type: 'leak', unitId: u.id, player: owner.index });
-    this.moveToArena(u, this.arenaOf(owner.team), ARENA.entryX);
+    const arena = this.arenaOf(owner.team);
+    const delay = this.data.rules.leakDelayMs;
+    if (delay <= 0) return this.moveToArena(u, arena, ARENA.entryX);
+    // On the way to the king: still an attacker (the wave isn't over), but out of every area.
+    u.area = TRANSIT_AREA;
+    u.targetId = null;
+    this.transit.push({ unitId: u.id, arena, atMs: this.timeMs + delay });
+  }
+
+  /** Leaks whose walk is over enter their king's arena. */
+  private releaseLeaks(): void {
+    if (!this.transit.length) return;
+    const still: Transit[] = [];
+    for (const t of this.transit) {
+      if (t.atMs > this.timeMs) {
+        still.push(t);
+        continue;
+      }
+      const u = this.units.get(t.unitId);
+      if (u && !u.dead && u.area === TRANSIT_AREA) this.moveToArena(u, t.arena, ARENA.entryX);
+    }
+    this.transit = still;
   }
 
   private warpToKing(u: UnitState): void {
@@ -1085,7 +1172,7 @@ export class Game implements GameView {
    * unit that stands in range of its target (no pushback, as in the original).
    */
   private separate(): void {
-    const mobile = [...this.units.values()].filter((u) => !u.dead && this.def(u).moveSpeed > 0);
+    const mobile = [...this.units.values()].filter((u) => !u.dead && u.area !== TRANSIT_AREA && this.def(u).moveSpeed > 0);
     for (let i = 0; i < mobile.length; i++) {
       const a = mobile[i]!;
       for (let j = i + 1; j < mobile.length; j++) {

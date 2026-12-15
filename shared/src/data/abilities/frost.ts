@@ -8,12 +8,12 @@ export const FROST_ABILITIES: Record<string, AbilityDef[]> = {
   'rime-hound': [{ name: 'Shatter', kind: 'splash', radius: 100, ratio: 0.15 }],
   // Same with 8 damage.
   snowpaw: [{ name: 'Shatterfrost', kind: 'splash', radius: 100, ratio: 0.15 }],
-  // Aura: allies return 4% of melee damage.
-  chillcaster: [{ name: 'Icicle Ward', kind: 'thorns', ratio: 0.1 }],
+  // Aura: allies return 4% of melee damage. It stands at the back, so the ward reaches the front.
+  chillcaster: [{ name: 'Icicle Ward', kind: 'aura', stat: 'thorns', amount: 0.06, radius: 400 }],
   // Slows attack 15% / move 50%; aura returns 8% of melee damage.
   rimeseer: [
     { name: 'Numbing Touch', kind: 'slow', amount: 0.25, durationMs: 2000 },
-    { name: 'Icicle Ward', kind: 'thorns', ratio: 0.15 },
+    { name: 'Icicle Ward', kind: 'aura', stat: 'thorns', amount: 0.1, radius: 400 },
   ],
   // Slow aura 40%; 25% chance for 25 bonus damage + 1 s stun.
   icepelt: [

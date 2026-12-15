@@ -55,6 +55,7 @@ export function testData(overrides: Partial<GameData> = {}): GameData {
       buildPerWaveMs: 0,
       maxFightMs: 120000,
       spawnIntervalMs: 100,
+      leakDelayMs: 0,
       sellRefund: 0.5,
       creepAggroRange: 500,
       creepHpMultiplier: 1,

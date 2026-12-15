@@ -24,6 +24,8 @@ Entscheidungen beim Umsetzen (weichen teils von unten ab):
 
 Headless-Sim (`npx tsx tools/campaign/sim.ts all 5`, Stand 12.11.2026): 42/95 Runs gewonnen (44 %). Die Sim spielt den Klassik-Bot, gibt Fernkämpfern aber nie mehr Gold als der Front; mit dem reinen Bot (`--bot`) baut sie nur nach Preis und Typ. `--trace` zeigt jeden Kampf (Wellen, Leaks, Armee, Gold).
 
+Stand 04.12.2026 mit 7 s Leak-Weg zum König (`leakDelayMs`): unverändert 42/95. Der Weg verschiebt nur, wann Leaks ankommen; das „Alles oder nichts“ unten löst er nicht.
+
 Befunde (11.11.2026, noch mit einem wählbaren Starter und Elites ab Zeile 3: 38/95):
 - **Starter-Falle:** Ein Fernkämpfer als einziger Starter (Grove, Order, Warclan: der teurere der beiden) leakte schon in Welle 1–2 rund 25 Creeps und starb in Welle 3–4. Deshalb startet ein Run jetzt mit beiden Startern (T1 + T2), ohne Auswahl.
 - **Wellen 5–6 (Gale Hawk):** Hier enden die meisten Runs, früher vor allem an einer Elite in Zeile 3 mit nur 3 Fightern im Roster. Elites kommen jetzt erst ab Zeile 4; die Wellen 5–6 bleiben auch als normaler Kampf die häufigste Todesstelle.

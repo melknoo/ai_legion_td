@@ -37,7 +37,7 @@ const CONTROLS: Page = TOUCH
         'H / J / K       KING HP / ATTACK / REGEN',
         'WHEEL / MAP     OTHER LANES / SPACE: HOME',
         'ENTER           TEAM CHAT (SHIFT: ALL)',
-        'T / I / O       TYPES / NEXT WAVE / OPTIONS',
+        'T / I / O / L   TYPES/WAVE/OPTIONS/READY',
       ],
     };
 

@@ -46,6 +46,15 @@ npm run dev:server     # nur für Online-Spiele
 4. **Marketing** (10./11.11.): Discord-Server (Link als `FEEDBACK_URL` in `client/src/links.ts`), itch.io-Devlog, dritter Shorts-Satz (geplant bis 15.11. veröffentlicht), `docs/marketing.md`.
 5. **Kampagne: GO-Button + Relikte im Pausemenü** (11.11., Commit „wip“): Befehl `startWave` beendet die Bauphase (nur PvE), Pausemenü listet die Relikte des Runs.
 6. **Kampagne: beide Starter, Elites ab Zeile 4, Sim-Trace** (12.11.): Run startet mit T1 + T2 des Builders ohne Auswahl; `sim.ts --trace` / `--bot`. Sim: 42/95 Runs gewonnen (44 %).
+7. **`note.md` abgearbeitet** (04.12., Branch `owner-notes`), ein Commit pro Block:
+   - Client: Bögen zeigen zum Ziel, Projektile fliegen Kopf voran, große Effekte kleiner, Wisps `n/7` in der Top-Bar, Arena-Zähler zeigt die Armeen, 5 Aktionsknöpfe (alle Upgrade-Wahlen + Verkaufen).
+   - Auren sichtbar: Punkte über betroffenen Einheiten, Bonusliste im Infopanel; `sumAuras()` teilen sich Sim und Client. „SPEED“ heißt jetzt `ATK SPD`, Nova zeigt ihren Cooldown.
+   - Thorns: keine „0“ mehr (kleine Treffer summiert), Thorns-Aura für Chillcaster/Rimeseer.
+   - Leaks brauchen 7 s zum King (`leakDelayMs`, `TRANSIT_AREA`).
+   - READY-Knopf (Taste `L`, oben links): solo sofort, online wenn alle bereit sind.
+   - Modus Prophet Shuffle (`aps`): neuer Roster nach jeder Welle.
+   - Summons: neuer Effekttyp, 7 Kämpfer rufen echte Helfer.
+   - Zweite Upgrade-Stufe, Pilot Clockwork (`shared/src/data/ascended.ts`).
 
 ## Nächste Schritte
 
@@ -53,9 +62,9 @@ npm run dev:server     # nur für Online-Spiele
 2. **Leak-Puffer für den König:** Bricht die Linie, leaken 20+ Creeps und der König stirbt in derselben Welle; Run-HP wirken kaum als Puffer (Befunde in `docs/campaign.md`). Idee: Schaden pro Welle deckeln oder Leaks gestaffelt.
 3. Wellen 5–6 (Gale Hawk) sind die häufigste Todesstelle; Builder-Spreizung (einige 5/5, andere 0/5) prüfen, teils Bot-Schwäche.
 4. Kampagne weiter nach Meilensteinen in `docs/campaign.md`: **M2** (3 Profil-Slots, Renown, Builder-Freischaltung, Hub), **M3** (Akte 2–3, Events, Flüche, Talente, Story), **M4** (Balance, Polish, Mobile-Check). Offene Entscheidungen dort in Abschnitt 12.
-5. Punkte aus `note.md` (Owner-Feedback: Wisp-Anzeige, Ready-Button online, Thorns-0-Schaden-Bug, Aura sichtbar machen, Summons fehlen, Bogen-Richtung, Effekte zu groß, Leak-Laufweg zum König u. a.).
+5. Die Neuerungen aus Punkt 7 anspielen: Summons und Clockwork-Stufe 2 (Balance-Gefühl), dann Stufe 2 für weitere Builder ausrollen. Den Arena-Zähler bei Welle 10 im echten Spiel ansehen (Bots sterben vorher, deshalb nicht im Browser geprüft).
 6. Shorts: der letzte geplante Clip lief am 15.11.; nächster Satz und Auswertung offen (`docs/shorts.md`, `docs/marketing.md`).
-7. Später/offen: Prophet-Randomize-Modus, Musik, externe VFX-Packs (Owner-OK nötig), `npm audit`, Play Store (TWA), Steam (`docs/roadmap.md`).
+7. Später/offen: Mana (vorerst nicht, siehe `note.md`), Musik, externe VFX-Packs (Owner-OK nötig), `npm audit`, Play Store (TWA), Steam (`docs/roadmap.md`).
 
 ## Hinweise für Claude
 

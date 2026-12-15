@@ -11,6 +11,7 @@ import {
   botCommands,
   chatText,
   encodeEvents,
+  modeIsProphet,
   modeLocksBuilder,
   playerName,
   rollBuilders,
@@ -118,6 +119,10 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
     this.onMessage('setReady', (client, ready: boolean) => {
       const p = this.slotOf(client);
       if (p && this.inLobby()) p.ready = !!ready;
+    });
+    this.onMessage('waveReady', (client, ready: boolean) => {
+      const p = this.slotOf(client);
+      if (p && this.game?.phase === 'build' && typeof ready === 'boolean') p.waveReady = ready;
     });
     this.onMessage('addBot', (client, team: TeamId) => {
       if (!this.isHost(client) || !this.inLobby() || (team !== 0 && team !== 1) || this.teamSize(team) >= MAX_TEAM_SIZE) return;
@@ -288,6 +293,7 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
       seed: Math.floor(Math.random() * 2 ** 31),
       data: this.data,
       players: players.map((p, i) => ({ id: p.sessionId || `bot${i}`, name: p.name, team: p.team as TeamId, builder: p.builder })),
+      prophetShuffle: this.state.mode === 'aps',
     });
     this.state.status = 'playing';
     monitor.gameStarted(this.roomId, {
@@ -310,6 +316,7 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
     this.state.players.forEach((p, i) => {
       if (p.bot || !p.connected) for (const cmd of botCommands(game, i)) game.apply(cmd);
     });
+    this.startWhenReady(game);
     const events = game.tick();
     if (events.length) this.pending.push([game.timeMs, encodeEvents(events)]);
     this.syncState();
@@ -325,6 +332,20 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
       this.pending = [];
       monitor.gameEnded(this.roomId, { wave: game.wave, winner: game.winner, abandoned: false, builders: this.builders() });
     }
+  }
+
+  /**
+   * Every human still connected said they're done building: the wave starts now. Bots and dropped
+   * seats (a bot plays them) count as ready. The flags reset once the build phase is over.
+   */
+  private startWhenReady(game: Game): void {
+    const players = this.state.players;
+    if (game.phase !== 'build') {
+      for (const p of players) if (p.waveReady) p.waveReady = false;
+      return;
+    }
+    const humans = players.filter((p) => !p.bot && p.connected);
+    if (humans.length && humans.every((p) => p.waveReady)) game.endBuildPhase();
   }
 
   /** Mirrors the simulation into the synced schema; unchanged fields cost nothing. */
@@ -402,7 +423,7 @@ export class LegionRoom extends Room<{ state: NetState; metadata: RoomMeta }> {
   /** Single draft deals each slot a fresh offer, All Prophet seats everyone as Prophet; other modes clear the offer. */
   private applyMode(p: NetPlayer): void {
     p.offer.clear();
-    if (this.state.mode === 'apr') p.builder = PROPHET;
+    if (modeIsProphet(this.state.mode)) p.builder = PROPHET;
     if (this.state.mode !== 'sd') return;
     const offer = rollBuilders(rollableBuilders(this.data), DRAFT_SIZE, Math.random);
     for (const b of offer) p.offer.push(b);

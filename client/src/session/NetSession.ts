@@ -47,6 +47,9 @@ interface NetPlayerLike {
   fighters?: Iterable<string>;
   rerolls?: number;
   queuedSends?: Iterable<string>;
+  bot?: boolean;
+  connected?: boolean;
+  waveReady?: boolean;
 }
 
 interface NetUnitLike {
@@ -289,5 +292,21 @@ export class NetSession implements Session {
   send(cmd: PlayerCommand): CommandResult {
     this.room.send('cmd', cmd);
     return { ok: true };
+  }
+
+  setReady(ready: boolean): CommandResult {
+    this.room.send('waveReady', ready);
+    return { ok: true };
+  }
+
+  /** From the latest patch, so a click shows at once instead of PLAYOUT_MS later. */
+  readyState(): { ready: number; humans: number; me: boolean } {
+    const players = [...((this.room.state as NetStateLike).players ?? [])];
+    const humans = players.filter((p) => !p.bot && p.connected);
+    return {
+      ready: humans.filter((p) => p.waveReady).length,
+      humans: humans.length,
+      me: !!players.find((p) => p.sessionId === this.room.sessionId)?.waveReady,
+    };
   }
 }

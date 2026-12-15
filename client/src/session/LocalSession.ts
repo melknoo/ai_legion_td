@@ -4,6 +4,7 @@ import {
   Rng,
   TICK_MS,
   botCommands,
+  modeIsProphet,
   modeLocksBuilder,
   rollableBuilders,
   type CampaignConfig,
@@ -60,7 +61,7 @@ export class LocalSession implements Session {
     // A seeded game rolls its builders from the seed as well, so it replays exactly.
     const rng = new Rng(seed);
     const ids = rollableBuilders(data);
-    const random = () => (config.mode === 'apr' ? PROPHET : rng.pick(ids)!);
+    const random = () => (modeIsProphet(config.mode) ? PROPHET : rng.pick(ids)!);
     const seat = (name: string, team: TeamId, builder = random()) => ({ id: name.toLowerCase(), name, team, builder });
     this.game = new Game({
       seed,
@@ -70,6 +71,7 @@ export class LocalSession implements Session {
         ...Array.from({ length: config.teamSize - 1 }, (_, i) => seat(`Ally ${i + 1}`, 0)),
         ...Array.from({ length: config.teamSize }, (_, i) => seat(`Bot ${i + 1}`, 1, i === 0 && config.foe ? config.foe : random())),
       ],
+      prophetShuffle: config.mode === 'aps',
     });
   }
 
@@ -108,5 +110,14 @@ export class LocalSession implements Session {
 
   send(cmd: PlayerCommand): CommandResult {
     return this.game.apply({ ...cmd, player: this.localPlayer } as Command);
+  }
+
+  /** The only human here: ready starts the wave (bots are always ready). */
+  setReady(ready: boolean): CommandResult {
+    return ready ? this.game.endBuildPhase() : { ok: true };
+  }
+
+  readyState(): null {
+    return null;
   }
 }

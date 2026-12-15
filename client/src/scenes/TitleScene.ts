@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DRAFT_SIZE, LEGION_DATA, MODES, MODE_IDS, PROPHET, ROOM_TITLE_CHARS, ROOM_TITLE_MAX, modeLocksBuilder, rollBuilders, rollableBuilders, roomTitle, type ModeId, type RoomListing } from '@legion/shared';
+import { DRAFT_SIZE, LEGION_DATA, MODES, MODE_IDS, PROPHET, ROOM_TITLE_CHARS, ROOM_TITLE_MAX, modeIsProphet, modeLocksBuilder, rollBuilders, rollableBuilders, roomTitle, type ModeId, type RoomListing } from '@legion/shared';
 import { builderPortrait, TITLE_PARADE, UNIT_SPRITES, spriteKey } from '../assets/manifest.ts';
 import { VIEW_H, VIEW_W, layoutCamera } from '../layout.ts';
 import { FEEDBACK_URL, LEGAL_URL, VERSION, openLink } from '../links.ts';
@@ -301,7 +301,7 @@ export class TitleScene extends Phaser.Scene {
 
   /** The builder the solo game will use (All Prophet overrides the pick). */
   private soloBuilder(): string {
-    return this.solo.mode === 'apr' ? PROPHET : this.solo.builder;
+    return modeIsProphet(this.solo.mode) ? PROPHET : this.solo.builder;
   }
 
   private startSolo(): void {

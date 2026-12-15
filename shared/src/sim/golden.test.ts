@@ -30,16 +30,16 @@ const seat = (i: number, team: 0 | 1, builder: string): PlayerConfig => ({ id: `
 
 describe('classic golden games', () => {
   it('1v1 bots replay identically', () => {
-    expect(playClassic(11, [seat(0, 0, 'grove'), seat(1, 1, 'frost')], 12)).toBe('6/502000/ce4d1c1a');
+    expect(playClassic(11, [seat(0, 0, 'grove'), seat(1, 1, 'frost')], 12)).toBe('6/513350/16e6735');
   });
 
   it('2v2 bots with prophet and chimera replay identically', () => {
-    expect(playClassic(23, [seat(0, 0, PROPHET), seat(1, 0, 'chimera'), seat(2, 1, 'warclan'), seat(3, 1, 'tidal')], 12)).toBe('7/565650/74d05174');
+    expect(playClassic(23, [seat(0, 0, PROPHET), seat(1, 0, 'chimera'), seat(2, 1, 'warclan'), seat(3, 1, 'tidal')], 12)).toBe('7/587800/275baedf');
   });
 
   it('a long 1v1 through the wave-10 arena replays identically', () => {
     // Bots rarely survive to the arena: tough kings keep the game going past wave 10.
     const data = { ...LEGION_DATA, units: { ...LEGION_DATA.units, king: { ...LEGION_DATA.units.king!, hp: 1e7 } } };
-    expect(playClassic(5, [seat(0, 0, 'forge'), seat(1, 1, 'sylvan')], 12, data)).toBe('13/1475500/da0850e');
+    expect(playClassic(5, [seat(0, 0, 'forge'), seat(1, 1, 'sylvan')], 12, data)).toBe('13/1391750/fa649475');
   });
 });

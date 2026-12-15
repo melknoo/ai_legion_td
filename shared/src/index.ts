@@ -5,6 +5,7 @@ export * from './sim/geometry.ts';
 export * from './sim/game.ts';
 export * from './sim/testData.ts';
 export * from './data/legion.ts';
+export { ASCENSIONS } from './data/ascended.ts';
 export * from './sim/view.ts';
 export * from './sim/bot.ts';
 export * from './net/protocol.ts';

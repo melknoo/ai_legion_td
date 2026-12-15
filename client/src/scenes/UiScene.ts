@@ -16,8 +16,8 @@ import { Tutorial } from '../ui/Tutorial.ts';
 import { typeChart } from '../ui/typeChart.ts';
 import { FONT } from './BootScene.ts';
 
-/** Right edge of the options and chat buttons in the top bar (the "MY/FOE" king labels start at 252). */
-const TOP_BUTTONS_RIGHT = 246;
+/** Right edge of the options and chat buttons in the top bar (the "MY/FOE" king labels start at 276). */
+const TOP_BUTTONS_RIGHT = 270;
 
 /** What the battlefield scene hands to the HUD. */
 export interface UiLink {

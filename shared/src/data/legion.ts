@@ -4,6 +4,8 @@ import type { AbilityDef } from '../sim/abilities.ts';
 import type { ArmorType, AttackType, DamageTable, GameData, MercDef, UnitDef, WaveDef } from '../sim/types.ts';
 import { FIGHTER_ABILITIES, KING_GRANTS } from './abilities.ts';
 import { BUILDERS, FIGHTERS } from './fighters.generated.ts';
+import { SUMMON_UNITS } from './summons.ts';
+import { ascendedUnits } from './ascended.ts';
 
 export const DAMAGE_TABLE: DamageTable = {
   pierce: { light: 1.3, medium: 0.9, heavy: 0.8, fortified: 0.7, unarmored: 1, hero: 1 },
@@ -128,7 +130,9 @@ const BOSSES: Record<string, AbilityDef[]> = {
 function buildData(): GameData {
   const units: Record<string, UnitDef> = { king: KING };
   for (const [id, f] of Object.entries(FIGHTERS)) units[id] = FIGHTER_ABILITIES[id] ? { ...f, abilities: FIGHTER_ABILITIES[id] } : f;
+  Object.assign(units, ascendedUnits(units));
   for (const egg of MORPH_EGGS) units[egg.id] = egg;
+  for (const [id, helper] of Object.entries(SUMMON_UNITS)) units[id] = helper;
   const waves: WaveDef[] = WAVES.map(([id, count, levelBonus, stats, radius, endless]) => {
     units[id] = BOSSES[id] ? { ...attacker(id, stats, radius), boss: true, abilities: BOSSES[id] } : attacker(id, stats, radius);
     return { creep: id, count, levelBonus, ...(endless ? { endless } : {}) };
@@ -158,6 +162,7 @@ function buildData(): GameData {
       buildPerWaveMs: 1_000,
       maxFightMs: 300_000,
       spawnIntervalMs: 100,
+      leakDelayMs: 7000,
       sellRefund: 0.5,
       creepAggroRange: 500,
       creepHpMultiplier: 1.15,

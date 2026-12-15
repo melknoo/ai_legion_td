@@ -26,7 +26,7 @@ npm run typecheck
 ```
 
 - Open `http://localhost:5173`: the title menu offers a solo game (1v1 to 4v4 with bots), creating an online game (with a name, public or private), joining one from the list of open public games or by room code (or pasted invite link), and setting your name.
-- Online rooms: the host picks the mode (All Pick, All Random, Single Draft, All Prophet), adds bots, switches the room between public (listed for everyone) and private (code/link only) and starts; others pick team and builder and get ready. Friends on your network use your LAN IP instead of localhost. A dropped player (reload, lost network) can rejoin a running game within 60 s: the tab keeps the reconnection token (`client/src/net/rejoin.ts`) and a bot plays the seat meanwhile.
+- Online rooms: the host picks the mode (All Pick, All Random, Single Draft, All Prophet, Prophet Shuffle: everyone is a Prophet and rolls new fighters after every wave), adds bots, switches the room between public (listed for everyone) and private (code/link only) and starts; others pick team and builder and get ready. Friends on your network use your LAN IP instead of localhost. A dropped player (reload, lost network) can rejoin a running game within 60 s: the tab keeps the reconnection token (`client/src/net/rejoin.ts`) and a bot plays the seat meanwhile.
 - Deep links: `?room=CODE` joins, `?online` creates a private room, `?builder=grove&size=2&mode=ar` (`ap`, `ar`, `sd`, `apr`) starts a solo game directly.
 - Dev options: `?fast` (short build phases), `?timeout` (setTimeout game loop for throttled/background windows), `?showcase` (bots only, 9:16 canvas and clip recording for Shorts, parameters in `docs/shorts.md`), `?auto` (a bot plays your seat in a normal solo game with HUD; `seed`/`wave` as in showcase, for screenshots and promo clips; also in campaign battles), `?campaign` (opens the campaign; `&builder=x&seed=n` starts a run at once).
 - Server smoke test: `cd server && npx tsx scripts/smoke.ts` (with the server running).
@@ -34,10 +34,11 @@ npm run typecheck
 Controls (everything also works with the mouse via the HUD):
 - Command card `Q W E R` / `A S D F` / `Y X C V` (`Z` works for `Y` on QWERTY) or click a portrait: arm a fighter / send a merc; click a tile to place one, hold `Shift` to place several
 - The command card has three tabs on its left: `1` BUILD (fighters for gold), `2` SEND (sends for lumber; `2` again, a click on the open tab or `N` turns the page) and `3` KING (wisp, farm and the king's HP/attack/regen upgrades). Sends work in the build phase too; each build phase opens on BUILD, each wave on SEND
-- Prophet (or the All Prophet mode): one random fighter per tier; `V` rerolls them (7 times, rising gold and lumber cost)
+- Prophet (or the All Prophet / Prophet Shuffle modes): one random fighter per tier; `V` rerolls them (7 times, rising gold and lumber cost)
+- `L` or the wave counter in the top-left (build phase): READY. Solo the wave starts at once; online it starts once every human player is ready ("READY 1/2"; again: take it back). The campaign has its GO tab (`2`) instead
 - `T` or the `?` button in the info panel's corner: attack-vs-armor damage chart. Slot corners show attack type (icon) and armor (shield) in their type colours; a green/red backing means strong/weak against the coming wave
 - `I` or the wave button in the top bar (next to the king bars): pin the next wave's preview in the info panel; click again, `Esc` or selecting a unit unpins it
-- click a unit to select it (any unit, including creeps and enemies; hover shows its HP and stats); a dashed red line and ring mark what the selected or hovered unit attacks; `U` upgrade, `Del` sell
+- click a unit to select it (any unit, including creeps and enemies; hover shows its HP and stats); a dashed red line and ring mark what the selected or hovered unit attacks; `U` upgrade (first choice; the buttons under the info panel show all of them), `Del` sell. Units inside an aura carry small coloured pips over their HP bar, and the info panel lists the aura bonuses
 - damage numbers only show hits by your own units; your own units flash red when they are hit
 - `Esc` / right click: cancel placement and selection; with nothing selected `Esc` pauses a solo or campaign game
 - `P` or the `P` button in the top bar: pause menu (solo and campaign only: resume, options, how to play, quit / back to the map). Without it the game keeps running in the background, also in an inactive tab or behind other windows

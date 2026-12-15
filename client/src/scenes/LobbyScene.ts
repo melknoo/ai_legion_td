@@ -196,7 +196,7 @@ export class LobbyScene extends Phaser.Scene {
     this.portrait.setVisible(!random);
     if (me && !random) this.portrait.setTexture(facesetKey(builderPortrait(LEGION_DATA.builders[me.builder] ?? { id: '', fighters: [] })));
     this.builderName.setText(random ? 'RANDOM' : (LEGION_DATA.builders[me?.builder ?? '']?.name ?? '').toUpperCase());
-    const note = random ? 'ROLLED WHEN THE GAME STARTS' : mode === 'apr' ? 'EVERYONE IS A PROPHET' : mode === 'sd' ? 'DRAFT: PICK ONE OF TWO' : 'ANY BUILDER';
+    const note = random ? 'ROLLED WHEN THE GAME STARTS' : mode === 'apr' ? 'EVERYONE IS A PROPHET' : mode === 'aps' ? 'PROPHETS, NEW ROLL EACH WAVE' : mode === 'sd' ? 'DRAFT: PICK ONE OF TWO' : 'ANY BUILDER';
     this.builderNote.setText(note);
     this.buttons.builderPrev.setVisible(!modeLocksBuilder(mode));
     this.buttons.builderNext.setVisible(!modeLocksBuilder(mode));

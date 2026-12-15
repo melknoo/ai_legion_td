@@ -86,10 +86,11 @@ export class SwingTrails {
       const start = s.from - Math.PI / 2;
       const end = s.now - Math.PI / 2;
       const back = s.dir < 0;
-      g.lineStyle(3, 0xffffff, 0.5 * s.alpha).beginPath().arc(s.x, s.y, s.reach - 1, start, end, back).strokePath();
+      // Thin and faint enough that a crowded front line stays readable through the trails.
+      g.lineStyle(2, 0xffffff, 0.35 * s.alpha).beginPath().arc(s.x, s.y, s.reach - 1, start, end, back).strokePath();
       // A brighter edge on the last stretch, just behind the tip.
-      const edge = back ? Math.min(start, end + 1.2) : Math.max(start, end - 1.2);
-      g.lineStyle(1, 0xffffff, 0.9 * s.alpha).beginPath().arc(s.x, s.y, s.reach, edge, end, back).strokePath();
+      const edge = back ? Math.min(start, end + 1) : Math.max(start, end - 1);
+      g.lineStyle(1, 0xffffff, 0.75 * s.alpha).beginPath().arc(s.x, s.y, s.reach, edge, end, back).strokePath();
     }
   }
 }
@@ -98,9 +99,10 @@ export class SwingTrails {
 export function weaponSwing(scene: Phaser.Scene, trails: SwingTrails, key: WeaponKey, x: number, y: number, dir: number, depth: number): void {
   const w = scene.add.image(Math.round(x + 5 * dir), Math.round(y - 7), `wpn-${key}`).setDepth(depth).setFlipX(dir < 0);
   if (key === 'bow') {
-    // Bow stands upright with the arc facing the target; the "draw" squeezes it.
-    w.setRotation((Math.PI / 2) * dir).setScale(1, 1);
-    scene.tweens.add({ targets: w, scaleY: 0.7, duration: 90, yoyo: true, onComplete: () => w.destroy() });
+    // The sprite lies flat with its arc bulging down: turn it upright with the arc toward the target.
+    // The "draw" pulls the string back, so the bow gets deeper and a little narrower.
+    w.setRotation(-(Math.PI / 2) * dir).setScale(1, 1);
+    scene.tweens.add({ targets: w, scaleY: 1.25, scaleX: 0.85, duration: 90, yoyo: true, onComplete: () => w.destroy() });
     return;
   }
   if (key === 'wand') {
@@ -130,6 +132,13 @@ export function weaponSwing(scene: Phaser.Scene, trails: SwingTrails, key: Weapo
 const GLOW_SHOTS = new Set<string>(['energy', 'fireball', 'icespike']);
 
 /**
+ * Where each shot's head points in its image, as a turn on top of the flight angle (arrow, kunai
+ * and plant spike point right). The ice comet has its head on the left; the energy and fire balls
+ * are teardrops with the head up and the tail hanging down.
+ */
+const HEAD_TURN: Partial<Record<string, number>> = { icespike: Math.PI, energy: Math.PI / 2, fireball: Math.PI / 2 };
+
+/**
  * Projectile flying from attacker to target in the attacker's style for the sim's flight time. It
  * follows `aim` (the target as drawn) so it lands on the sprite; `onHit` runs where it lands.
  */
@@ -155,7 +164,8 @@ export function projectile(
   if (style.tint !== undefined) obj.setTint(style.tint);
   // Round shots don't point anywhere; shuriken spin by their own frames.
   const round = shot === 'cannon' || shot === 'rock' || shot === 'shuriken';
-  obj.setDepth(glow ? 10000.5 : 10000).setRotation(round ? 0 : Math.atan2(y1 - y0, x1 - x0)).setFlipX(round && x1 < x0);
+  const turn = HEAD_TURN[shot] ?? 0;
+  obj.setDepth(glow ? 10000.5 : 10000).setRotation(round ? 0 : Math.atan2(y1 - y0, x1 - x0) + turn).setFlipX(round && x1 < x0);
   // Cannonballs and rocks arc; everything else flies straight.
   const arc = shot === 'cannon' || shot === 'rock' ? Math.min(20, Math.abs(x1 - x0) / 4) : 0;
   const path = { t: 0 };
@@ -167,7 +177,7 @@ export function projectile(
       ({ x: x1, y: y1 } = aim());
       const x = x0 + (x1 - x0) * path.t;
       const y = y0 + (y1 - y0) * path.t - Math.sin(path.t * Math.PI) * arc;
-      if (!round) obj.setRotation(Math.atan2(y - obj.y, x - obj.x) || obj.rotation);
+      if (!round && (x !== obj.x || y !== obj.y)) obj.setRotation(Math.atan2(y - obj.y, x - obj.x) + turn);
       obj.setPosition(x, y);
     },
     onComplete: () => {
