@@ -2,6 +2,7 @@ import type { GameData } from '../sim/types.ts';
 import { applyCurses } from './curses.ts';
 import { pack } from './pack.ts';
 import { applyRelics } from './relics.ts';
+import { applyTalents } from './talents.ts';
 
 /** Campaign tuning. Numbers are first guesses; tools/campaign/sim.ts is the place to check them. */
 export const ROSTER_CAP = 10;
@@ -33,8 +34,14 @@ export interface RunMods {
   restHeal: number;
   /** Gold income per wave on top of the base income. */
   income: number;
+  /** Added to the share the king heals between acts. */
+  actHeal: number;
+  /** Added to the king's guard cap (negative: a wave's leaks cost less). */
+  guard: number;
+  /** Lumber on top of what a skipped draft pays. */
+  skipLumber: number;
 }
-export const NO_RUN_MODS: Readonly<RunMods> = { draftOptions: 0, shopDiscount: 0, restHeal: 0, income: 0 };
+export const NO_RUN_MODS: Readonly<RunMods> = { draftOptions: 0, shopDiscount: 0, restHeal: 0, income: 0, actHeal: 0, guard: 0, skipLumber: 0 };
 
 export interface Difficulty {
   name: string;
@@ -98,7 +105,13 @@ function withDifficulty(d: GameData, level: number): GameData {
  * Game data for campaign nodes: no sends, no arena, no wave-based king buffs; then the
  * difficulty, the relics and the curses.
  */
-export function campaignData(base: GameData, relics: readonly string[], curses: readonly string[] = [], difficulty = 0): GameData {
+export function campaignData(
+  base: GameData,
+  relics: readonly string[],
+  curses: readonly string[] = [],
+  difficulty = 0,
+  talents?: Readonly<Record<string, number>>,
+): GameData {
   const d: GameData = {
     ...withFinale(base),
     mercs: {},
@@ -109,5 +122,5 @@ export function campaignData(base: GameData, relics: readonly string[], curses: 
       king: { ...base.rules.king, buffEvery: Number.MAX_SAFE_INTEGER, grants: [] },
     },
   };
-  return applyCurses(applyRelics(withDifficulty(d, difficulty), relics), curses);
+  return applyCurses(applyRelics(applyTalents(withDifficulty(d, difficulty), talents), relics), curses);
 }

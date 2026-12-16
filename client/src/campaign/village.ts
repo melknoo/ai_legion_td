@@ -2,8 +2,16 @@ import type Phaser from 'phaser';
 import type { RunState } from '@legion/shared';
 import { DIR, spriteKey, UNIT_SPRITES } from '../assets/manifest.ts';
 
+/** What the diorama shows of a run (a RunState fits; the hub hands in the village after the prologue). */
+export type VillageView = Pick<RunState, 'status' | 'watch' | 'wave'> & { stats: { waves: number }; army: { units: { pip?: true; def: string }[] } };
+
+/** The village at dawn with whoever the prologue saved: the hub's backdrop. */
+export function villageAfter(rescue: 'forge' | 'post' | undefined): VillageView {
+  return { status: 'won', wave: 6, stats: { waves: 0 }, army: { units: [] }, watch: { barricades: 3, ...(rescue ? { rescue } : {}) } };
+}
+
 /** A small village diorama above the dialogue. The west forge and east post mirror the choice cards. */
-export function village(scene: Phaser.Scene, run?: RunState): Phaser.GameObjects.Container {
+export function village(scene: Phaser.Scene, run?: VillageView): Phaser.GameObjects.Container {
   const view = scene.add.container(0, 0);
   const g = scene.add.graphics();
   view.add(g);

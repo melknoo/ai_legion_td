@@ -1,5 +1,6 @@
 import type { CurseDef } from './curses.ts';
 import type { EventDef } from './events.ts';
+import type { PackMeta } from './meta.ts';
 import type { RelicDef } from './relics.ts';
 import type { PackStory } from './story.ts';
 
@@ -23,6 +24,8 @@ export interface CampaignPack {
   events?: EventDef[];
   /** The scenes after act 1. */
   story?: PackStory;
+  /** What renown buys between runs. Without it every builder is open and there are no talents. */
+  meta?: PackMeta;
   /** Full pack only: a string the demo build is searched for, so paid content can't slip into it. */
   mark?: string;
 }

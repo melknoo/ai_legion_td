@@ -12,3 +12,5 @@ export * from './profile.ts';
 export * from './text.ts';
 export * from './story.ts';
 export * from './checks.ts';
+export * from './talents.ts';
+export * from './meta.ts';

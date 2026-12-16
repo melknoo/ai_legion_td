@@ -1,4 +1,4 @@
-import { SLOTS, legacyProfile, newProfile, parseProfile, withRun, type Profile, type RunState } from '@legion/shared';
+import { SLOTS, legacyProfile, newProfile, parseProfile, settleRun, withRun, type Profile, type RunRecord, type RunState } from '@legion/shared';
 import { desktop } from '../desktop.ts';
 
 /**
@@ -146,11 +146,42 @@ export function activeSlot(): number | null {
   return active?.slot ?? null;
 }
 
-/** Stores the run in the open slot. Without one (a dev start), the slot used last is opened. */
+let settled: RunRecord | null = null;
+
+/**
+ * Stores the run in the open slot. Without one (a dev start), the slot used last is opened.
+ * A run that just ended is booked at once (renown, records) and leaves the slot, so closing the
+ * game on the result screen loses nothing; saving the same ended run again changes nothing.
+ */
 export function saveRun(run: RunState): void {
   if (!active && !openSlot(lastSlot())) return;
+  const over = !run.watch && (run.status === 'won' || run.status === 'lost');
+  if (over) {
+    if (!active!.profile.run) return;
+    const result = settleRun(active!.profile, run);
+    if (result) {
+      active!.profile = result.profile;
+      settled = result.record;
+      return write();
+    }
+  }
   active!.profile = withRun(active!.profile, run);
   write();
+}
+
+/** What the run that ended last in this session was booked as (for its result screen). */
+export function lastSettlement(): RunRecord | null {
+  return settled;
+}
+
+/** Changes the open slot's profile (a talent bought, a builder unlocked) and saves it. Returns whether anything changed. */
+export function updateProfile(change: (profile: Profile) => Profile): boolean {
+  if (!active) return false;
+  const next = change(active.profile);
+  if (next === active.profile) return false;
+  active.profile = next;
+  write();
+  return true;
 }
 
 /** The run is over or abandoned: nothing left to continue. */

@@ -4,6 +4,7 @@ import { curseDef } from './curses.ts';
 import { draftOptions } from './draft.ts';
 import { AFFIX_IDS, findNode } from './map.ts';
 import { relicDef } from './relics.ts';
+import { talentLevels } from './talents.ts';
 import { DRAFT_OPTIONS, DRAFT_TIERS, NO_RUN_MODS, campaignData, kingMaxHp, type RunMods } from './rules.ts';
 import type { RunState } from './run.ts';
 import { watchData } from './watch.ts';
@@ -16,7 +17,7 @@ import { watchData } from './watch.ts';
 
 /** Data the run's games use: the base data with campaign rules, difficulty, relics and curses. */
 export function runData(run: RunState, base: GameData): GameData {
-  const data = campaignData(base, run.relics, run.curses, run.difficulty);
+  const data = campaignData(base, run.relics, run.curses, run.difficulty, run.talents);
   return run.watch ? watchData(data, run.wave) : data;
 }
 
@@ -32,6 +33,7 @@ export function runMods(run: RunState): RunMods {
   };
   for (const id of run.relics) add(relicDef(id)?.run);
   for (const id of run.curses) add(curseDef(id)?.run);
+  for (const [t, level] of talentLevels(run.talents)) for (let i = 0; i < level; i++) add(t.run);
   return mods;
 }
 

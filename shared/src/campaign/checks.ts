@@ -7,7 +7,9 @@ import { allRelics } from './relics.ts';
 import { ACT_WAVES } from './rules.ts';
 import { chooseEvent, leaveEvent, newRun, type RunState } from './run.ts';
 import { STORY_TEXT, allStory } from './story.ts';
-import { CARD_TEXT, CHOICE_TEXT, SCENE_TEXT, wrapLines } from './text.ts';
+import { campaignBuilders } from './draft.ts';
+import { TALENT_BRANCHES, allTalents } from './talents.ts';
+import { CARD_TEXT, CHOICE_TEXT, SCENE_TEXT, TALENT_TEXT, wrapLines } from './text.ts';
 
 /**
  * Checks the content of the build in use (base plus pack) against what the screens and the run
@@ -90,6 +92,32 @@ export function contentProblems(base: GameData): string[] {
         bad(`${what}: ${String(err)}`);
       }
     });
+  }
+
+  unique('talent', allTalents().map((t) => t.id));
+  for (const t of allTalents()) {
+    loud(`talent ${t.id}`, t.text);
+    if (!TALENT_BRANCHES.includes(t.branch)) bad(`talent ${t.id}: unknown branch`);
+    if (t.name.length > TALENT_TEXT.name) bad(`talent ${t.id}: name longer than ${TALENT_TEXT.name} characters`);
+    if (t.text.length > TALENT_TEXT.text) bad(`talent ${t.id}: text longer than ${TALENT_TEXT.text} characters`);
+    if (!t.costs.length || t.costs.some((c) => !(c > 0))) bad(`talent ${t.id}: needs a price for every level`);
+    if (!t.run && !t.data && !t.start) bad(`talent ${t.id}: does nothing`);
+    try {
+      const run = newRun(base, 1, campaignBuilders(base)[0]!, { talents: { [t.id]: t.costs.length } });
+      if (run.status !== 'map' && run.status !== 'reward') bad(`talent ${t.id}: the run starts in status ${run.status}`);
+    } catch (e) {
+      bad(`talent ${t.id}: ${String(e)}`);
+    }
+  }
+  const meta = p.meta;
+  if (meta) {
+    const builders = campaignBuilders(base);
+    for (const b of [...meta.starters, ...Object.keys(meta.builderCosts)]) if (!builders.includes(b)) bad(`meta: unknown builder ${b}`);
+    for (const b of builders) {
+      const starter = meta.starters.includes(b);
+      const cost = Object.hasOwn(meta.builderCosts, b) ? meta.builderCosts[b]! : 0;
+      if (starter === cost > 0) bad(`meta: builder ${b} must be a starter or have a price, not ${starter ? 'both' : 'neither'}`);
+    }
   }
 
   for (const l of allStory()) {

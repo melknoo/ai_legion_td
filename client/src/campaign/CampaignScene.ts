@@ -18,12 +18,15 @@ import {
   SLOTS,
   STORY_TEXT,
   actStory,
+  builderCost,
+  builderUnlocked,
   campaignBuilders,
   chooseEvent,
   chooseReward,
   curseDef,
   currentNode,
   describeAbility,
+  difficultiesOpen,
   endingStory,
   enterNode,
   eventDef,
@@ -45,6 +48,7 @@ import {
   shopBuy,
   storyFor,
   tell,
+  unlockBuilder,
   wrapLines,
   type MapNode,
   type StoryLine,
@@ -62,8 +66,9 @@ import { onKey } from '../ui/keys.ts';
 import { TextButton } from '../ui/TextButton.ts';
 import { TOUCH, bindPress } from '../ui/touch.ts';
 import { ARMOR_INFO, ATTACK_INFO } from '../ui/typeInfo.ts';
-import { clearRun, deleteSlot, lastSlot, openSlot, profile, readSlots, saveRun, type SlotRead } from './save.ts';
-import { village } from './village.ts';
+import { playtime, showRecords, showTalents, type HubView } from './hub.ts';
+import { activeSlot, clearRun, deleteSlot, lastSettlement, lastSlot, openSlot, profile, readSlots, saveRun, updateProfile, type SlotRead } from './save.ts';
+import { village, villageAfter } from './village.ts';
 
 const GOLD = 0xfff080;
 const DIM = 0xc0c8f0;
@@ -90,8 +95,6 @@ interface MenuItem {
 const wrap = wrapLines;
 
 const upper = (s: string, max = 99) => s.toUpperCase().slice(0, max);
-/** Seconds as `3H 05M` / `12M`. */
-const playtime = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}H ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}M` : `${Math.floor(s / 60)}M`);
 const builderOf = (fighter: string) => Object.values(D.builders).find((b) => !b.random && b.fighters.includes(fighter));
 const actLabel = (run: RunState) => (inFinale(run) ? 'FINALE' : `ACT ${run.act}`);
 const RARITY: Record<string, [string, number]> = { common: ['RELIC', DIM], rare: ['RARE', 0xd078ff], boss: ['BOSS RELIC', 0xffb040] };
@@ -101,11 +104,13 @@ const RARITY: Record<string, [string, number]> = { common: ['RELIC', DIM], rare:
  * reward, shop, rest and end overlays. Every run change is saved at once; battles run in BattleScene
  * and come back here with the updated run.
  */
-export class CampaignScene extends Phaser.Scene {
+export class CampaignScene extends Phaser.Scene implements HubView {
   private run: RunState | null = null;
   /** Objects of the current view, destroyed on every redraw. */
   private parts: { destroy(): void }[] = [];
-  private keys: Partial<Record<Key, () => void>> = {};
+  keys: Partial<Record<Key, () => void>> = {};
+  /** Difficulty of the next run (index into DIFFICULTIES). */
+  private difficulty = 0;
   private menu: { lines: Phaser.GameObjects.BitmapText[]; items: MenuItem[]; index: number } | null = null;
   private hand!: Phaser.GameObjects.Image;
   private builderIndex = 0;
@@ -172,7 +177,12 @@ export class CampaignScene extends Phaser.Scene {
 
   // ---- view plumbing --------------------------------------------------------
 
-  private clear(): void {
+  /** For the hub screens (hub.ts), which draw through the same helpers. */
+  get host(): Phaser.Scene {
+    return this;
+  }
+
+  clear(): void {
     this.dialogParts.forEach((p) => p.destroy());
     this.dialogParts = [];
     this.pulses.forEach((t) => t.remove());
@@ -184,20 +194,20 @@ export class CampaignScene extends Phaser.Scene {
     this.info = null;
   }
 
-  private keep<T extends { destroy(): void }>(o: T): T {
+  keep<T extends { destroy(): void }>(o: T): T {
     this.parts.push(o);
     return o;
   }
 
-  private text(x: number, y: number, s: string, color = 0xffffff, depth = 0): Phaser.GameObjects.BitmapText {
+  text(x: number, y: number, s: string, color = 0xffffff, depth = 0): Phaser.GameObjects.BitmapText {
     return this.keep(this.add.bitmapText(x, y, FONT, s).setTint(color).setDepth(depth).setLineSpacing(3));
   }
 
-  private window(x: number, y: number, w: number, h: number, depth = 0): void {
+  window(x: number, y: number, w: number, h: number, depth = 0): void {
     this.keep(ff6Window(this, x, y, w, h).setDepth(depth));
   }
 
-  private button(x: number, y: number, w: number, label: string, onClick: () => void, depth = 0): TextButton {
+  button(x: number, y: number, w: number, label: string, onClick: () => void, depth = 0): TextButton {
     return this.keep(new TextButton(this, x, y, w, label, onClick).setDepth(depth));
   }
 
@@ -367,9 +377,12 @@ export class CampaignScene extends Phaser.Scene {
     const p = profile();
     if (!p) return this.showSlots();
     this.clear();
-    this.keep(village(this));
-    this.text(240, 10, 'CAMPAIGN   /   CHAPTER I', DIM).setOrigin(0.5, 0);
-    this.text(240, 136, 'THE LAST WATCH', GOLD).setOrigin(0.5, 0).setScale(2);
+    const cleared = p.meta.watch.cleared;
+    // The village: the prologue's stage, then (at dawn, with whoever was saved) the place every run starts from.
+    this.keep(village(this, cleared ? villageAfter(p.meta.watch.rescue) : undefined));
+    this.text(8, 10, `CAMPAIGN / SLOT ${activeSlot() ?? 1}`, DIM);
+    this.text(472, 10, `RENOWN ${p.meta.renown}`, cleared ? GOLD : DIM).setOrigin(1, 0);
+    this.text(240, 126, cleared ? 'THE LONG ROAD' : 'THE LAST WATCH', GOLD).setOrigin(0.5, 0).setScale(2);
     const items: MenuItem[] = [];
     const ongoing = ongoingRun(p);
     if (ongoing) {
@@ -379,15 +392,19 @@ export class CampaignScene extends Phaser.Scene {
       else items.push({ label: `CONTINUE: ${upper(D.builders[ongoing.builder]?.name ?? '?')}, ACT ${ongoing.act} ${where}`, action: () => this.resume(ongoing) });
     }
     const start = (action: () => void) => ongoing ? this.confirmNewRun(action) : action();
-    items.push({ label: 'START THE LAST WATCH', action: () => start(() => this.startWatch()) });
-    // Players who started a free run before the prologue existed keep that way in.
-    if (p.meta.watch.cleared || (p.run && !p.run.watch)) {
-      items.push({ label: 'THE LONG ROAD / CHOOSE BUILDER', action: () => start(() => this.showBuilders()) });
-    }
+    // Players who started a run before the prologue existed keep that way in.
+    const road = cleared || !!(p.run && !p.run.watch) || p.meta.stats.runs > 0;
+    const watch: MenuItem = { label: cleared ? 'THE LAST WATCH / PROLOGUE' : 'START THE LAST WATCH', action: () => start(() => this.startWatch()) };
+    if (!cleared) items.push(watch);
+    if (road) items.push({ label: 'NEW RUN / CHOOSE BUILDER', action: () => start(() => this.showBuilders()) });
+    if (cleared) items.push(watch);
+    const home = () => this.showStart();
+    if (road) items.push({ label: 'TALENTS', action: () => showTalents(this, home) });
+    if (road) items.push({ label: 'RECORDS', action: () => showRecords(this, home) });
     items.push({ label: 'CHANGE SAVE', action: () => this.showSlots() });
     items.push({ label: 'BACK', action: () => this.toTitle() });
-    this.listMenu(96, 164, 288, items);
-    if (this.lostRun) this.text(40, 254, 'THE OLD RUN CAN NOT BE READ. A NEW RUN REPLACES IT.', BAD);
+    this.listMenu(96, 150, 288, items);
+    if (this.lostRun) this.text(8, 22, 'THE OLD RUN CAN NOT BE READ. A NEW RUN REPLACES IT.', BAD);
     this.keys.ESC = () => this.showSlots();
   }
 
@@ -409,8 +426,24 @@ export class CampaignScene extends Phaser.Scene {
   }
 
   private showBuilders(): void {
+    const p = profile();
+    if (!p) return this.showSlots();
     this.clear();
-    this.text(VIEW_W / 2 - 80, 10, 'CHOOSE YOUR BUILDER', GOLD);
+    this.text(8, 10, 'CHOOSE YOUR BUILDER', GOLD);
+    this.text(472, 10, `RENOWN ${p.meta.renown}`, 0xffffff).setOrigin(1, 0);
+    const open = (id: string) => builderUnlocked(profile()!, id);
+    const current = () => this.builders[this.builderIndex]!;
+    /** Starts with the builder under the cursor, or buys it first. */
+    const choose = () => {
+      const id = current();
+      if (open(id)) return this.startRun(id);
+      if (!updateProfile((now) => unlockBuilder(now, D, id))) return sfx(this, 'error');
+      sfx(this, 'upgrade');
+      this.showBuilders();
+    };
+    // A first pick that can't be played would be a bad start.
+    if (!open(current())) this.builderIndex = Math.max(0, this.builders.findIndex(open));
+    this.difficulty = Math.min(this.difficulty, difficultiesOpen(p) - 1);
     const cols = 10;
     const cell = 44;
     const x0 = Math.round((VIEW_W - cols * cell) / 2);
@@ -420,8 +453,13 @@ export class CampaignScene extends Phaser.Scene {
       const x = x0 + (i % cols) * cell;
       const y = y0 + Math.floor(i / cols) * cell;
       const frame = this.keep(this.add.image(x, y, panelTexture(this, 42, 42, 'slot')).setOrigin(0, 0).setInteractive({ useHandCursor: true }));
-      this.keep(this.add.image(x + 2, y + 2, facesetKey(builderPortrait(D.builders[id]!))).setOrigin(0, 0));
-      bindPress(frame, { onClick: () => (this.builderIndex === i ? this.startRun(id) : this.pickBuilder(i)), onHover: (over) => over && this.pickBuilder(i) });
+      const face = this.keep(this.add.image(x + 2, y + 2, facesetKey(builderPortrait(D.builders[id]!))).setOrigin(0, 0));
+      // Locked builders: dimmed, with their renown price.
+      if (!open(id)) {
+        face.setTint(0x505068);
+        this.text(x + 21, y + 30, String(builderCost(id)), GOLD).setOrigin(0.5, 0);
+      }
+      bindPress(frame, { onClick: () => (this.builderIndex === i ? choose() : this.pickBuilder(i)), onHover: (over) => over && this.pickBuilder(i) });
       frames.push(frame);
     });
     // Details of the pointed-at builder: its six fighters.
@@ -429,13 +467,28 @@ export class CampaignScene extends Phaser.Scene {
     const name = this.text(30, 128, '', GOLD);
     const faces = Array.from({ length: 6 }, (_, i) => this.keep(this.add.image(30 + i * 72, 142, '__DEFAULT').setOrigin(0, 0)));
     const labels = Array.from({ length: 6 }, (_, i) => this.text(30 + i * 72, 184, ''));
-    this.text(30, 214, 'YOU START WITH ITS FIRST TWO FIGHTERS.', DIM);
-    this.button(296, 242, 76, 'START', () => this.startRun(this.builders[this.builderIndex]!));
+    const note = this.text(30, 214, '', DIM);
+    const go = this.button(296, 242, 76, 'START', choose);
     this.button(380, 242, 76, 'BACK', () => this.showStart());
+    // Hard opens with the first win.
+    if (difficultiesOpen(p) > 1) {
+      const diff = this.button(24, 242, 180, '', () => {
+        this.difficulty = (this.difficulty + 1) % difficultiesOpen(profile()!);
+        label();
+      });
+      const label = () => diff.setLabel(`DIFFICULTY: ${upper(DIFFICULTIES[this.difficulty]!.name)}`);
+      label();
+    }
     const refresh = () => {
       frames.forEach((f, i) => f.setTexture(panelTexture(this, 42, 42, i === this.builderIndex ? 'slotActive' : 'slot')));
       const b = D.builders[this.builders[this.builderIndex]!]!;
+      const cost = builderCost(b.id);
+      const locked = !open(b.id);
       name.setText(upper(b.name));
+      note
+        .setText(!locked ? 'YOU START WITH ITS FIRST TWO FIGHTERS.' : p.meta.renown >= cost ? `LOCKED. UNLOCK IT FOR ${cost} RENOWN?` : `LOCKED: ${cost} RENOWN. YOU HAVE ${p.meta.renown}.`)
+        .setTint(!locked ? DIM : p.meta.renown >= cost ? GOLD : BAD);
+      go.setLabel(locked ? 'UNLOCK' : 'START');
       const fighters = [...b.fighters].sort((a, c) => fighterTier(D, a) - fighterTier(D, c));
       fighters.forEach((id, i) => {
         faces[i]?.setTexture(facesetKey(id));
@@ -451,7 +504,7 @@ export class CampaignScene extends Phaser.Scene {
     this.keys.RIGHT = () => this.pickBuilder(this.builderIndex + 1);
     this.keys.UP = () => this.pickBuilder(this.builderIndex - cols);
     this.keys.DOWN = () => this.pickBuilder(this.builderIndex + cols);
-    this.keys.ENTER = this.keys.SPACE = () => this.startRun(this.builders[this.builderIndex]!);
+    this.keys.ENTER = this.keys.SPACE = choose;
     this.keys.ESC = () => this.showStart();
   }
 
@@ -459,7 +512,8 @@ export class CampaignScene extends Phaser.Scene {
 
   private startRun(builder: string, seed = Math.floor(Math.random() * 1e9)): void {
     sfx(this, 'click');
-    this.run = newRun(D, seed, builder);
+    const p = profile();
+    this.run = newRun(D, seed, builder, { difficulty: this.difficulty, ...(p ? { talents: p.meta.talents } : {}) });
     this.commit();
   }
 
@@ -1059,6 +1113,7 @@ export class CampaignScene extends Phaser.Scene {
       `LEAKS          ${run.stats.leaks}`,
       `ROSTER         ${me.fighters.length}`,
       `RELICS         ${run.relics.length}`,
+      `RENOWN EARNED  ${lastSettlement()?.renown ?? 0}`,
       '',
       won ? (demo ? 'THE ROAD GOES ON IN THE FULL GAME.' : 'THE LONG ROAD ENDS HERE. WELL DONE!') : 'EVERY RUN TEACHES SOMETHING.',
     ];

@@ -8,6 +8,7 @@ import { AFFIXES, findNode, generateAct, isFight, isFinale, type ActMap, type Ma
 import { draftFor, gainRelic, heal, kingMax, queueDraft, queueRelics, runData, runMods } from './ops.ts';
 import { pack } from './pack.ts';
 import { PIGGY_BANK, PIGGY_MAX, PIGGY_RATE, relicOptions } from './relics.ts';
+import { talentLevels } from './talents.ts';
 import {
   ACT_HEAL,
   ACT_WAVES,
@@ -71,6 +72,8 @@ export interface RunState {
   seenEvents: string[];
   /** Story scenes already shown (ids the client picks, e.g. `intro-2`). */
   told: string[];
+  /** The profile's talent levels when the run began. */
+  talents?: Record<string, number>;
   /** The event on screen; `result` once a choice is made. */
   event?: { id: string; result?: string };
   /** Drafts left that offer one fighter more. */
@@ -92,12 +95,14 @@ const clone = (run: RunState): RunState => JSON.parse(JSON.stringify(run)) as Ru
 
 export interface RunOptions {
   difficulty?: number;
+  /** The profile's talent levels: the run keeps a copy and starts with what they give. */
+  talents?: Record<string, number>;
 }
 
 export function newRun(d: GameData, seed: number, builder: string, options: RunOptions = {}): RunState {
   const r = d.rules;
   const difficulty = options.difficulty !== undefined && DIFFICULTIES[options.difficulty] ? options.difficulty : 0;
-  return {
+  const run: RunState = {
     version: RUN_VERSION,
     seed: seed >>> 0,
     builder,
@@ -133,6 +138,15 @@ export function newRun(d: GameData, seed: number, builder: string, options: RunO
     status: 'map',
     stats: { waves: 0, nodes: 0, leaks: 0, elites: 0, bosses: 0 },
   };
+  const talents = talentLevels(options.talents);
+  if (talents.length) {
+    run.talents = Object.fromEntries(talents.map(([t, level]) => [t.id, level]));
+    // Talents that make the king bigger also fill the new HP.
+    run.army.king.hp = kingMax(run, d);
+    for (const [t, level] of talents) t.start?.(run, level, d);
+    settleRewards(run);
+  }
+  return run;
 }
 
 export function newWatch(d: GameData, seed: number): RunState {
@@ -270,7 +284,7 @@ export function nodeBattle(run: RunState, base: GameData): NodeBattle | null {
       start,
       ...(affix ? { affix } : {}),
       // The prologue has its barricades instead; the last battle is all or nothing.
-      ...(run.watch ? { watch: { ...run.watch } } : inFinale(run) ? {} : { kingGuard: KING_GUARD }),
+      ...(run.watch ? { watch: { ...run.watch } } : inFinale(run) ? {} : { kingGuard: Math.max(0.1, KING_GUARD + runMods(run).guard) }),
     },
   };
 }
@@ -325,7 +339,7 @@ export function finishBattle(run: RunState, base: GameData, result: BattleResult
   // An act's boss: a boss relic first, then the draft, and the king catches his breath.
   if (boss) {
     queueRelics(next, relicOptions(rng, next.relics, 3, true));
-    heal(next, base, ACT_HEAL);
+    heal(next, base, ACT_HEAL + runMods(next).actHeal);
   }
   queueDraft(next, draftFor(next, base, rng, node.kind === 'elite' || boss ? 1 : 0));
   if (node.kind === 'elite') {
@@ -356,7 +370,7 @@ export function chooseReward(run: RunState, base: GameData, pick: number | null,
   const me = next.army.players[0]!;
   next.rewards.shift();
   if (pick === null) {
-    if (reward.kind === 'draft') me.lumber += SKIP_LUMBER;
+    if (reward.kind === 'draft') me.lumber += SKIP_LUMBER + runMods(next).skipLumber;
   } else if (reward.kind === 'draft') {
     const id = reward.options[pick]!;
     if (me.fighters.length >= ROSTER_CAP) {
