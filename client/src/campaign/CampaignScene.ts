@@ -1,33 +1,46 @@
 import Phaser from 'phaser';
 import {
+  ACT_HEAL,
   AFFIXES,
+  DIFFICULTIES,
   LEGION_DATA as D,
-  MAP_ROWS,
   MELEE_RANGE,
-  RELICS,
-  REST_HEAL,
   ROSTER_CAP,
   WATCH_WAVES,
   newWatch,
   rescue,
   runData,
+  CARD_TEXT,
+  CHOICE_TEXT,
+  SCENE_TEXT,
   SHOP_HEAL,
   SKIP_LUMBER,
   SLOTS,
   campaignBuilders,
+  chooseEvent,
   chooseReward,
+  curseDef,
   currentNode,
   describeAbility,
   enterNode,
+  eventDef,
   fighterTier,
+  generateAct,
+  inFinale,
   kingMax,
+  leaveEvent,
   leaveShop,
   newRun,
+  nextAct,
   nodeWaves,
   ongoingRun,
+  pack,
   reachable,
+  relicDef,
   rest,
+  restHeal,
   shopBuy,
+  wrapLines,
   type MapNode,
   type RunState,
   type ShopOffer,
@@ -58,9 +71,9 @@ const MAP = { x: 2, y: 26, w: 300, h: 242 };
 const SIDE = { x: 306, y: 26, w: 172, h: 242 };
 const NODE = 26;
 
-const NODE_NAME: Record<MapNode['kind'], string> = { battle: 'BATTLE', elite: 'ELITE', boss: 'BOSS', shop: 'SHOP', rest: 'REST', treasure: 'TREASURE' };
+const NODE_NAME: Record<MapNode['kind'], string> = { battle: 'BATTLE', elite: 'ELITE', boss: 'BOSS', shop: 'SHOP', rest: 'REST', treasure: 'TREASURE', event: 'EVENT' };
 
-/** Dev aid: `?campaign&builder=x&seed=n` starts a run at once (only for the first visit). */
+/** Dev aid: `?campaign&builder=x&seed=n` starts a run at once (only for the first visit); `&act=2` starts it in that act, `&hard` on hard. */
 let devStartUsed = false;
 
 interface MenuItem {
@@ -68,24 +81,14 @@ interface MenuItem {
   action: () => void;
 }
 
-/** Words to lines of at most `width` characters. */
-function wrap(text: string, width: number): string[] {
-  const lines: string[] = [];
-  let line = '';
-  for (const word of text.split(' ')) {
-    if (line && line.length + 1 + word.length > width) {
-      lines.push(line);
-      line = word;
-    } else line = line ? `${line} ${word}` : word;
-  }
-  if (line) lines.push(line);
-  return lines;
-}
+const wrap = wrapLines;
 
 const upper = (s: string, max = 99) => s.toUpperCase().slice(0, max);
 /** Seconds as `3H 05M` / `12M`. */
 const playtime = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}H ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}M` : `${Math.floor(s / 60)}M`);
 const builderOf = (fighter: string) => Object.values(D.builders).find((b) => !b.random && b.fighters.includes(fighter));
+const actLabel = (run: RunState) => (inFinale(run) ? 'FINALE' : `ACT ${run.act}`);
+const RARITY: Record<string, [string, number]> = { common: ['RELIC', DIM], rare: ['RARE', 0xd078ff], boss: ['BOSS RELIC', 0xffb040] };
 
 /**
  * The campaign between battles: save slots, start (continue / new run), builder choice, the act map, and the
@@ -141,7 +144,7 @@ export class CampaignScene extends Phaser.Scene {
       devStartUsed = true;
       // Into the slot used last, or the first one that opens.
       [lastSlot(), ...Array.from({ length: SLOTS }, (_, i) => i + 1)].some((slot) => openSlot(slot));
-      return this.startRun(builder, Number(params.get('seed')) || undefined);
+      return this.devRun(builder, Number(params.get('seed')) || 1, Number(params.get('act')) || 1, params.has('hard'));
     }
     // Back from the title with a slot still open: straight to its start screen.
     if (profile()) this.showStart();
@@ -393,6 +396,22 @@ export class CampaignScene extends Phaser.Scene {
     this.commit();
   }
 
+  /** Dev start: a later act begins with the builder's whole roster and gold to build an army for it. */
+  private devRun(builder: string, seed: number, act: number, hard: boolean): void {
+    const run = newRun(D, seed, builder, { difficulty: hard ? 1 : 0 });
+    if (act > 1) {
+      const me = run.army.players[0]!;
+      run.act = act;
+      run.map = generateAct(seed, act);
+      run.wave = (act - 1) * 10 + 1;
+      me.fighters = [...D.builders[builder]!.fighters];
+      me.gold += 1200 * (act - 1);
+      me.workers = 4;
+      me.foodCap += 30 * (act - 1);
+    }
+    this.commit(run);
+  }
+
   /** Saves the run and shows whatever it needs next. */
   private commit(run?: RunState): void {
     if (run) this.run = run;
@@ -410,6 +429,8 @@ export class CampaignScene extends Phaser.Scene {
     if (run.status === 'reward') this.rewardOverlay();
     else if (run.status === 'shop') this.shopOverlay();
     else if (run.status === 'rest') this.restOverlay();
+    else if (run.status === 'event') this.eventOverlay();
+    else if (run.status === 'act') this.actOverlay();
     else if (run.status === 'battle') this.battleOverlay();
   }
 
@@ -505,7 +526,7 @@ export class CampaignScene extends Phaser.Scene {
     const me = run.army.players[0]!;
     // Top bar: builder and act, king HP, gold and lumber, menu.
     this.window(2, 1, 476, 23);
-    this.text(8, 8, `ACT ${run.act} ${upper(D.builders[run.builder]?.name ?? '?', 10)}`, GOLD);
+    this.text(8, 8, `${actLabel(run)} ${upper(D.builders[run.builder]?.name ?? '?', 10)}`, GOLD);
     const max = kingMax(run, D);
     const bar = this.keep(this.add.graphics());
     bar.fillStyle(0x000000, 0.7).fillRect(176, 10, 60, 6);
@@ -521,7 +542,7 @@ export class CampaignScene extends Phaser.Scene {
     // The act map: row 1 at the bottom, the boss on top.
     this.window(MAP.x, MAP.y, MAP.w, MAP.h);
     const rows = run.map.rows;
-    const step = (MAP.h - 2 * 22) / (MAP_ROWS - 1);
+    const step = (MAP.h - 2 * 22) / Math.max(1, rows.length - 1);
     const pos = (n: MapNode) => ({
       x: Math.round(MAP.x + (MAP.w * (n.col + 1)) / (rows[n.row - 1]!.length + 1)),
       y: Math.round(MAP.y + MAP.h - 22 - (n.row - 1) * step),
@@ -601,13 +622,15 @@ export class CampaignScene extends Phaser.Scene {
         return `ELITE: ${upper(affix?.name ?? '?')}\n${affix?.text ?? ''}\n${waves}\nREWARD: A STRONGER FIGHTER AND A RELIC`;
       }
       case 'boss':
-        return `BOSS\n${waves}\nWIN IT TO CLEAR THE ACT`;
+        return inFinale(run) ? `THE LAST BATTLE\n${waves}\nNO GUARD STANDS BY THE KING HERE` : `BOSS\n${waves}\nWIN IT TO CLEAR THE ACT`;
       case 'shop':
         return 'SHOP\nSPEND LUMBER ON RELICS, HEALING AND FIGHTERS';
       case 'rest':
         return 'REST\nHEAL THE KING OR TRAIN ONE MORE WISP';
       case 'treasure':
         return 'TREASURE\nPICK ONE OF TWO RELICS';
+      case 'event':
+        return 'EVENT\nSOMEONE ON THE ROAD, AND A CHOICE TO MAKE';
     }
   }
 
@@ -626,12 +649,16 @@ export class CampaignScene extends Phaser.Scene {
       const face = this.keep(this.add.image(x + 8 + (i % 5) * 32, y + 18 + Math.floor(i / 5) * 32, facesetKey(id)).setOrigin(0, 0).setScale(0.75).setInteractive());
       bindPress(face, { onClick: () => this.setInfo(this.fighterInfo(id)), onHover: (over) => over && this.setInfo(this.fighterInfo(id)) });
     });
-    this.text(x + 8, y + 86, `RELICS ${run.relics.length}`, GOLD);
-    run.relics.forEach((id, i) => {
-      const icon = this.keep(this.add.image(x + 8 + (i % 6) * 26, y + 97 + Math.floor(i / 6) * 26, 'icon-relic').setOrigin(0, 0).setInteractive());
-      const r = RELICS[id];
-      const info = r ? `${upper(r.name)}\n${r.text}` : id;
-      bindPress(icon, { onClick: () => this.setInfo(info), onHover: (over) => over && this.setInfo(info) });
+    this.text(x + 8, y + 86, `RELICS ${run.relics.length}${run.curses.length ? `  CURSES ${run.curses.length}` : ''}`, GOLD);
+    // Relics, then curses, as small icons: a full run carries a few rows of them.
+    const carried = [
+      ...run.relics.map((id) => ({ icon: 'icon-relic', def: relicDef(id), id })),
+      ...run.curses.map((id) => ({ icon: 'icon-curse', def: curseDef(id), id })),
+    ];
+    carried.forEach(({ icon, def, id }, i) => {
+      const img = this.keep(this.add.image(x + 8 + (i % 9) * 17, y + 97 + Math.floor(i / 9) * 17, icon).setOrigin(0, 0).setScale(2 / 3).setInteractive());
+      const info = def ? `${upper(def.name)}\n${def.text}` : id;
+      bindPress(img, { onClick: () => this.setInfo(info), onHover: (over) => over && this.setInfo(info) });
     });
     this.text(x + 8, y + 152, `UNITS ${run.army.units.length}  WISPS ${me.workers}`, DIM);
     this.info = this.text(x + 8, y + 166, '');
@@ -729,9 +756,10 @@ export class CampaignScene extends Phaser.Scene {
   }
 
   private relicCard(id: string, x: number, y: number, depth: number): void {
-    const r = RELICS[id];
+    const r = relicDef(id);
+    const [rarity, color] = RARITY[r?.rarity ?? 'common']!;
     this.keep(this.add.image(x + 8, y + 8, 'icon-relic').setOrigin(0, 0).setDepth(depth));
-    this.text(x + 36, y + 10, r?.rarity === 'rare' ? 'RARE' : 'RELIC', r?.rarity === 'rare' ? 0xd078ff : DIM, depth);
+    this.text(x + 36, y + 10, rarity, color, depth);
     this.text(x + 6, y + 40, upper(r?.name ?? id, 14), GOLD, depth);
     this.text(x + 6, y + 54, wrap(r?.text ?? '', 14).join('\n'), 0xffffff, depth);
   }
@@ -803,24 +831,26 @@ export class CampaignScene extends Phaser.Scene {
     const lumber = run.army.players[0]!.lumber;
     const offerText = (o: ShopOffer): [string, string] =>
       o.kind === 'relic'
-        ? [upper(RELICS[o.relic]?.name ?? o.relic), RELICS[o.relic]?.text ?? '']
+        ? [upper(relicDef(o.relic)?.name ?? o.relic), relicDef(o.relic)?.text ?? '']
         : o.kind === 'heal'
           ? ['HEALING', `KING +${Math.round(SHOP_HEAL * 100)}% HP`]
           : ['RECRUIT', 'CHOOSE 1 OF 3 FIGHTERS'];
+    // The offers as cards; lifting a curse (always the last offer) is a button below them.
+    const cleanse = run.shop.findIndex((o) => o.kind === 'cleanse');
     this.cards(
       62,
       w,
       134,
-      run.shop.length,
+      cleanse < 0 ? run.shop.length : cleanse,
       (i, x, y) => {
         const o = run.shop[i]!;
         const [name, text] = offerText(o);
         const d = depth + 2;
         this.keep(this.add.image(x + 6, y + 6, o.kind === 'relic' ? 'icon-relic' : o.kind === 'heal' ? 'btn-hp' : 'node-battle').setOrigin(0, 0).setDepth(d));
         // Long relic names take two lines.
-        const nameLines = wrap(name, 11);
+        const nameLines = wrap(name, CARD_TEXT.width);
         this.text(x + 6, y + 36, nameLines.join('\n'), GOLD, d);
-        this.text(x + 6, y + 40 + nameLines.length * 11, wrap(text, 11).join('\n'), 0xffffff, d);
+        this.text(x + 6, y + 40 + nameLines.length * 11, wrap(text, CARD_TEXT.width).join('\n'), 0xffffff, d);
         if (o.sold) this.text(x + 6, y + 116, 'SOLD', DIM, d);
         else {
           this.keep(this.add.image(x + 6, y + 115, 'icon-log').setOrigin(0, 0).setDepth(d));
@@ -831,7 +861,13 @@ export class CampaignScene extends Phaser.Scene {
       (i) => !run.shop[i]!.sold && lumber >= run.shop[i]!.price,
     );
     // Leaving is final, so Esc (the reflex for "back") only goes to the menu; the run stays in the shop.
-    this.button(VIEW_W / 2 - 50, 204, 100, TOUCH ? 'LEAVE' : 'LEAVE (S)', () => this.take(leaveShop(run)), depth + 2);
+    const offer = run.shop[cleanse];
+    if (offer) {
+      const curse = curseDef(run.curses[0] ?? '');
+      const label = offer.sold ? 'CURSE LIFTED' : `LIFT ${upper(curse?.name ?? 'A CURSE', 14)}: ${offer.price}`;
+      this.button(46, 204, 224, label, () => this.take(shopBuy(run, D, cleanse)), depth + 2).setEnabled(!offer.sold && lumber >= offer.price);
+    }
+    this.button(offer ? 314 : VIEW_W / 2 - 50, 204, 100, TOUCH ? 'LEAVE' : 'LEAVE (S)', () => this.take(leaveShop(run)), depth + 2);
     this.keys.S = () => this.take(leaveShop(run));
     this.keys.ESC = () => this.toTitle();
   }
@@ -844,10 +880,11 @@ export class CampaignScene extends Phaser.Scene {
     this.window(100, 50, 280, 170, depth);
     this.text(116, 60, 'REST BY THE FIRE', GOLD, depth);
     const max = kingMax(run, D);
-    const healTo = Math.round(Math.min(max, run.army.king.hp + Math.round(max * REST_HEAL)));
+    const share = restHeal(run);
+    const healTo = Math.round(Math.min(max, run.army.king.hp + Math.round(max * share)));
     const train = me.workers < D.rules.maxWorkers ? 'ONE MORE WISP GATHERS LUMBER' : `WISPS MAXED: +${D.rules.workerCost} GOLD`;
     const options: [string, string, string][] = [
-      ['btn-regen', 'HEAL', `KING +${Math.round(REST_HEAL * 100)}% HP (${Math.round(run.army.king.hp)} TO ${healTo})`],
+      ['btn-regen', 'HEAL', `KING +${Math.round(share * 100)}% HP (${Math.round(run.army.king.hp)} TO ${healTo})`],
       ['btn-worker', 'TRAIN', train],
     ];
     this.cards(
@@ -865,29 +902,89 @@ export class CampaignScene extends Phaser.Scene {
     );
   }
 
+  /** An event: the scene and its choices, then what came of the one taken. */
+  private eventOverlay(): void {
+    const run = this.run!;
+    const def = eventDef(run.event?.id ?? '');
+    const depth = OVERLAY_DEPTH;
+    this.blocker(depth);
+    this.window(40, 24, 400, 222, depth);
+    this.text(56, 34, upper(def?.name ?? 'ON THE ROAD'), GOLD, depth);
+    if (def) this.keep(this.add.image(56, 50, facesetKey(def.face)).setOrigin(0, 0).setDepth(depth));
+    const result = run.event?.result;
+    this.text(104, 50, wrap(result ?? def?.text ?? '', SCENE_TEXT.width).join('\n'), result === undefined ? 0xffffff : 0xadeccf, depth);
+    if (!def || result !== undefined) {
+      const leave = () => this.take(leaveEvent(run));
+      this.button(VIEW_W / 2 - 50, 218, 100, 'CONTINUE', leave, depth + 2);
+      this.keys.ENTER = this.keys.SPACE = leave;
+      return;
+    }
+    const w = 120;
+    this.cards(
+      116,
+      w,
+      122,
+      def.choices.length,
+      (i, x, y) => {
+        const c = def.choices[i]!;
+        this.text(x + 6, y + 8, c.label, GOLD, depth + 2);
+        this.text(x + 6, y + 24, wrap(c.text, CHOICE_TEXT.width).join('\n'), 0xffffff, depth + 2);
+      },
+      (i) => {
+        const next = chooseEvent(run, D, i);
+        // A choice that starts a fight goes straight into it.
+        if (next.status !== 'battle') return this.take(next);
+        sfx(this, 'click');
+        this.run = next;
+        saveRun(next);
+        this.toBattle();
+      },
+      (i) => !def.choices[i]!.can || def.choices[i]!.can!(run, D),
+    );
+  }
+
+  /** An act's boss has fallen and its rewards are taken: a breath before the next map. */
+  private actOverlay(): void {
+    const run = this.run!;
+    const last = run.act >= pack().acts;
+    const depth = OVERLAY_DEPTH;
+    this.blocker(depth);
+    this.window(100, 70, 280, 120, depth);
+    this.keep(this.add.bitmapText(VIEW_W / 2, 92, FONT, `ACT ${run.act} CLEARED!`).setOrigin(0.5).setScale(2).setTint(0xffd060).setDepth(depth));
+    const lines = [`THE KING RESTED: +${Math.round(ACT_HEAL * 100)}% HP`, last ? 'ONE BATTLE IS LEFT.' : 'THE ROAD GOES ON.'];
+    this.keep(this.add.bitmapText(VIEW_W / 2, 124, FONT, lines.join('\n')).setOrigin(0.5).setCenterAlign().setLineSpacing(3).setTint(DIM).setDepth(depth));
+    const go = () => this.take(nextAct(run));
+    this.button(VIEW_W / 2 - 60, 156, 120, last ? 'TO THE FINALE' : `TO ACT ${run.act + 1}`, go, depth + 2);
+    this.keys.ENTER = this.keys.SPACE = go;
+    this.keys.ESC = () => this.toTitle();
+  }
+
   private showEnd(): void {
     this.clear();
     const run = this.run!;
     const won = run.status === 'won';
+    const demo = pack().id === 'demo';
     // The run is over: nothing left to continue.
     clearRun();
-    this.keep(this.add.bitmapText(VIEW_W / 2, 50, FONT, won ? 'ACT CLEARED!' : 'THE KING HAS FALLEN').setOrigin(0.5).setScale(2).setTint(won ? 0xffd060 : BAD));
+    this.keep(this.add.bitmapText(VIEW_W / 2, 50, FONT, won ? (demo ? 'ACT CLEARED!' : 'VICTORY!') : 'THE KING HAS FALLEN').setOrigin(0.5).setScale(2).setTint(won ? 0xffd060 : BAD));
     const me = run.army.players[0]!;
     const node = currentNode(run);
+    const hard = run.difficulty ? `, ${upper(DIFFICULTIES[run.difficulty]?.name ?? '')}` : '';
     const lines = [
-      `${upper(D.builders[run.builder]?.name ?? '?')}, ACT ${run.act}${node ? `, ROW ${node.row}` : ''}`,
+      `${upper(D.builders[run.builder]?.name ?? '?')}, ${actLabel(run)}${node && !won ? `, ROW ${node.row}` : ''}${hard}`,
       '',
       `WAVES CLEARED  ${run.stats.waves}`,
       `NODES          ${run.stats.nodes}`,
       `ELITES BEATEN  ${run.stats.elites}`,
+      `BOSSES BEATEN  ${run.stats.bosses}`,
       `LEAKS          ${run.stats.leaks}`,
       `ROSTER         ${me.fighters.length}`,
       `RELICS         ${run.relics.length}`,
       '',
-      won ? 'WELL DONE! MORE ACTS COME SOON.' : 'EVERY RUN TEACHES SOMETHING.',
+      won ? (demo ? 'THE ROAD GOES ON IN THE FULL GAME.' : 'THE LONG ROAD ENDS HERE. WELL DONE!') : 'EVERY RUN TEACHES SOMETHING.',
     ];
-    this.window(90, 76, 300, lines.length * 11 + 16);
-    this.text(106, 84, lines.join('\n'));
+    this.window(80, 72, 320, lines.length * 11 + 22);
+    this.text(96, 83, lines.join('\n'));
     this.button(VIEW_W / 2 - 110, 232, 100, 'NEW RUN', () => this.showBuilders());
     this.button(VIEW_W / 2 + 10, 232, 100, 'MENU', () => this.toTitle());
     this.keys.ENTER = this.keys.SPACE = () => this.showBuilders();

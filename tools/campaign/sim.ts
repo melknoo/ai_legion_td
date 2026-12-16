@@ -4,6 +4,10 @@
 //   e.g. npx tsx tools/campaign/sim.ts all 5
 // --trace adds a line per fight (waves, leaks, army, gold left) to see where a run breaks.
 // --bot lets the plain classic bot build and takes the dearest draft option.
+// --hard plays the second difficulty. --acts=3 plays that many acts plus a finale with the base
+// content; with the full game's pack in full/ that pack is played instead (--demo: act 1 only).
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import {
   Game,
   LANE,
@@ -11,17 +15,24 @@ import {
   MELEE_RANGE,
   botCommands,
   campaignBuilders,
+  chooseEvent,
   chooseReward,
   currentNode,
   enterNode,
+  eventDef,
   finishBattle,
   kingMax,
+  leaveEvent,
   leaveShop,
   newRun,
+  nextAct,
   nodeBattle,
+  pack,
   reachable,
   rest,
   shopBuy,
+  usePack,
+  type CampaignPack,
   type Command,
   type MapNode,
   type RunState,
@@ -29,7 +40,16 @@ import {
 
 const TRACE = process.argv.includes('--trace');
 const PLAIN_BOT = process.argv.includes('--bot');
+const HARD = process.argv.includes('--hard');
 const [which = 'all', count = '5'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+
+const fullEntry = new URL('../../full/index.ts', import.meta.url);
+const actsArg = Number(process.argv.find((a) => a.startsWith('--acts='))?.slice(7));
+if (!process.argv.includes('--demo') && fs.existsSync(fullEntry)) {
+  usePack(((await import(pathToFileURL(fullEntry.pathname.replace(/^\/(\w:)/, '$1')).href)) as { FULL_PACK: CampaignPack }).FULL_PACK);
+} else if (actsArg > 1) {
+  usePack({ id: 'full', acts: actsArg, finale: { wave: 31, count: 12 } });
+}
 const builders = which === 'all' ? campaignBuilders(D) : [which];
 
 const hpShare = (run: RunState) => run.army.king.hp / kingMax(run, D);
@@ -39,7 +59,7 @@ function choosePath(run: RunState): MapNode {
   const options = reachable(run);
   const hurt = hpShare(run) < 0.5;
   const score = (n: MapNode) =>
-    ({ battle: 3, elite: hurt ? 0 : 4, treasure: 3.5, shop: hurt ? 5 : 2, rest: hurt ? 6 : 1, boss: 9 })[n.kind];
+    ({ battle: 3, elite: hurt ? 0 : 4, treasure: 3.5, event: 3.2, shop: hurt ? 5 : 2, rest: hurt ? 6 : 1, boss: 9 })[n.kind];
   return options.reduce((a, b) => (score(b) > score(a) ? b : a));
 }
 
@@ -94,8 +114,11 @@ function fight(run: RunState): { run: RunState; lastWave: number } {
   return { run: finishBattle(run, D, { won, state: won ? g.campaignState() : undefined, leaks: g.players[0]!.leaks }), lastWave: g.wave };
 }
 
+/** Acts cleared by each finished run (the finale counts as one more). */
+const cleared: number[] = [];
+
 function playRun(builder: string, seed: number): string {
-  let run = newRun(D, seed, builder);
+  let run = newRun(D, seed, builder, { difficulty: HARD ? 1 : 0 });
   let lastWave = 0;
   let bossHp = 0;
   for (let step = 0; step < 200; step++) {
@@ -124,20 +147,28 @@ function playRun(builder: string, seed: number): string {
       run = buy >= 0 ? shopBuy(run, D, buy) : leaveShop(run);
     } else if (run.status === 'rest') {
       run = rest(run, D, hpShare(run) < 0.7 ? 'heal' : 'train');
+    } else if (run.status === 'act') {
+      run = nextAct(run);
+    } else if (run.status === 'event') {
+      // The first choice the run can pay for (the last one is always "walk on").
+      const def = eventDef(run.event!.id)!;
+      const state = run;
+      run = run.event!.result === undefined ? chooseEvent(run, D, def.choices.findIndex((c) => !c.can || c.can(state, D))) : leaveEvent(run);
     }
   }
+  cleared.push(run.status === 'won' ? run.act : run.act - 1);
   const node = currentNode(run);
   const me = run.army.players[0]!;
   return [
     builder.padEnd(10),
     `seed ${String(seed).padStart(3)}`,
     run.status.toUpperCase().padEnd(4),
-    `row ${node?.row ?? 0} (${node?.kind ?? '-'})`.padEnd(16),
+    `act ${run.act} row ${node?.row ?? 0} (${node?.kind ?? '-'})`.padEnd(22),
     `wave ${lastWave}`.padEnd(8),
     `king ${Math.round(hpShare(run) * 100)}%`.padEnd(10),
     `boss-entry ${bossHp ? Math.round(bossHp * 100) + '%' : '-'}`.padEnd(16),
     `leaks ${run.stats.leaks}`.padEnd(10),
-    `roster ${me.fighters.length} units ${run.army.units.length} relics ${run.relics.length}`,
+    `roster ${me.fighters.length} units ${run.army.units.length} relics ${run.relics.length}${run.curses.length ? ` curses ${run.curses.length}` : ''}`,
   ].join(' ');
 }
 
@@ -151,4 +182,9 @@ for (const builder of builders) {
     console.log(line);
   }
 }
-console.log(`\n${won}/${total} runs won (${Math.round((won / total) * 100)}%)`);
+console.log(`\n${won}/${total} runs won (${Math.round((won / total) * 100)}%)${HARD ? ' on hard' : ''}`);
+const stages = pack().acts + (pack().finale ? 1 : 0);
+if (stages > 1) {
+  const label = (stage: number) => (stage > pack().acts ? 'finale' : `act ${stage}`);
+  console.log(Array.from({ length: stages }, (_, i) => `${label(i + 1)} cleared: ${cleared.filter((c) => c >= i + 1).length}`).join('   '));
+}

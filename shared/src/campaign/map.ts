@@ -1,9 +1,10 @@
 import type { CreepAffix } from '../sim/game.ts';
 import { Rng } from '../sim/rng.ts';
 import type { GameData } from '../sim/types.ts';
+import { pack } from './pack.ts';
 import { ACT_WAVES, seedFor } from './rules.ts';
 
-export type NodeKind = 'battle' | 'elite' | 'shop' | 'rest' | 'treasure' | 'boss';
+export type NodeKind = 'battle' | 'elite' | 'shop' | 'rest' | 'treasure' | 'event' | 'boss';
 
 export interface MapNode {
   id: string;
@@ -17,6 +18,8 @@ export interface MapNode {
   waves?: [number, number];
   /** Elites: key into AFFIXES. */
   affix?: string;
+  /** Gold paid on top when this fight is won (a fight an event started). */
+  prize?: number;
 }
 
 export interface ActMap {
@@ -46,8 +49,17 @@ export const AFFIXES: Record<string, AffixDef> = {
   frenzied: { name: 'Frenzied', text: 'CREEPS +40% ATTACK SPEED', make: () => ({ attackSpeed: 0.4 }) },
   thorny: { name: 'Thorny', text: 'CREEPS REFLECT 15% MELEE DAMAGE', make: () => ({ abilities: [{ name: 'Thorns', kind: 'thorns', ratio: 0.15 }] }) },
   horde: { name: 'Horde', text: '+30% CREEPS, -20% HP', make: () => ({ countMul: 1.3, hpMul: 0.8 }) },
+  vampiric: { name: 'Vampiric', text: 'CREEPS HEAL 25% OF THEIR DAMAGE', make: () => ({ abilities: [{ name: 'Vampiric', kind: 'lifesteal', ratio: 0.25 }] }) },
+  venomous: {
+    name: 'Venomous',
+    text: 'CREEP HITS POISON FOR 3S',
+    make: (d, creep) => {
+      const dmg = d.units[creep]?.attack.damage ?? [0, 0];
+      return { abilities: [{ name: 'Venomous', kind: 'poison', dps: Math.max(1, Math.round(((dmg[0] + dmg[1]) / 2) * 0.15)), durationMs: 3000 }] };
+    },
+  },
 };
-const AFFIX_IDS = Object.keys(AFFIXES);
+export const AFFIX_IDS = Object.keys(AFFIXES);
 
 /** Every path through the mixed rows has at least this many fights: 8+ waves before the wave-10 boss. */
 export const MIN_FIGHTS = 4;
@@ -61,7 +73,8 @@ const MIXED_WEIGHTS: [NodeKind, number, number][] = [
   ['elite', 16, 4],
   ['shop', 12, 2],
   ['rest', 10, 3],
-  ['treasure', 10, 2],
+  ['treasure', 8, 2],
+  ['event', 12, 2],
 ];
 
 function pickKind(rng: Rng, row: number): NodeKind {
@@ -74,12 +87,25 @@ function pickKind(rng: Rng, row: number): NodeKind {
   return 'battle';
 }
 
-const UNIQUE_PER_ROW = new Set<NodeKind>(['elite', 'shop', 'rest']);
+const UNIQUE_PER_ROW = new Set<NodeKind>(['elite', 'shop', 'rest', 'event']);
 
 const frac = (i: number, w: number) => (w === 1 ? 0.5 : i / (w - 1));
 
+/** The stop before the last battle: a rest or a shop, then the finale. */
+function finaleMap(act: number, wave: number): ActMap {
+  const boss: MapNode = { id: `${act}-2-0`, row: 2, col: 0, kind: 'boss', next: [], waves: [wave, wave] };
+  const stop = (col: number, kind: NodeKind): MapNode => ({ id: `${act}-1-${col}`, row: 1, col, kind, next: [boss.id] });
+  return { act, rows: [[stop(0, 'rest'), stop(1, 'shop')], [boss]] };
+}
+
+/** True for the "act" after the last one: the pack's finale. */
+export function isFinale(act: number): boolean {
+  return !!pack().finale && act === pack().acts + 1;
+}
+
 /** Seeded act map. Paths never cross: node i links to the nodes nearest its relative position. */
 export function generateAct(seed: number, act: number): ActMap {
+  if (isFinale(act)) return finaleMap(act, pack().finale!.wave);
   const rng = new Rng(seedFor(seed, 'map', act));
   const offset = (act - 1) * ACT_WAVES;
   const widths = [3, ...Array.from({ length: MIXED_ROWS - 1 }, () => rng.int(2, 4)), 2, 1];
@@ -129,7 +155,7 @@ function fewestFights(mixed: MapNode[][]): Map<string, { fights: number; prev: M
  * Turns loot, rest or shop nodes on the weakest path into battles until every path has MIN_FIGHTS.
  */
 function ensureFights(mixed: MapNode[][]): void {
-  const order: NodeKind[] = ['treasure', 'rest', 'shop'];
+  const order: NodeKind[] = ['treasure', 'event', 'rest', 'shop'];
   const shops = () => mixed.slice(2, 5).flat().filter((n) => n.kind === 'shop').length;
   for (let guard = 0; guard < 20; guard++) {
     const best = fewestFights(mixed);

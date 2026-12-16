@@ -1,12 +1,25 @@
+import type { CurseDef } from './curses.ts';
+import type { EventDef } from './events.ts';
+import type { RelicDef } from './relics.ts';
+
 /**
- * What a build of the campaign contains. This repo ships the demo pack (the prologue and act 1);
- * the full game's pack lives outside it and is handed in at start (client: `campaign/pack.ts`,
- * tools: a dynamic import that falls back to the demo).
+ * What a build of the campaign contains. This repo ships the demo pack (the prologue and act 1,
+ * with the base relics, curses and events); the full game's pack lives outside it and is handed in
+ * at start (client: `campaign/pack.ts`, tools: a dynamic import that falls back to the demo).
  */
 export interface CampaignPack {
   id: 'demo' | 'full';
   /** Acts in a run; each ends with its boss wave. */
   acts: number;
+  /**
+   * A last battle after the final act's boss: that wave (1-based, the classic endless one) as a
+   * single wave of `count` creeps. Without it the run ends with the last boss.
+   */
+  finale?: { wave: number; count: number };
+  /** Added to the base relics, curses and events. */
+  relics?: RelicDef[];
+  curses?: CurseDef[];
+  events?: EventDef[];
   /** Full pack only: a string the demo build is searched for, so paid content can't slip into it. */
   mark?: string;
 }

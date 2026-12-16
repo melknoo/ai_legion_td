@@ -78,6 +78,12 @@ export interface CampaignConfig {
   affix?: CreepAffix;
   /** Story chapter with manual starts and no economy commands. */
   watch?: { barricades: number };
+  /**
+   * King's guard: the most a wave's leaks may cost the king, as a share of his max HP. Once a wave
+   * has cost that much, the guard cuts down every creep that reaches him (no bounty). Boss waves
+   * have no guard. Without it one broken line killed a healthy king within the wave.
+   */
+  kingGuard?: number;
 }
 
 export interface PlayerState {
@@ -185,6 +191,8 @@ export type GameEvent =
   | { type: 'warp'; unitId: number }
   | { type: 'gold'; player: number; amount: number; reason: 'bounty' | 'income' | 'bonus' | 'refund' }
   | { type: 'kingUpgrade'; team: TeamId; stat: KingStat; level: number }
+  /** Campaign: this wave's leaks cost the king all the guard allows; `lost` = that HP. */
+  | { type: 'kingGuard'; team: TeamId; lost: number }
   | { type: 'arenaEnd'; winner: TeamId | null; gold: number }
   | { type: 'effect'; effect: EffectKind; unitId: number; area: number; x: number; y: number; amount: number }
   | { type: 'gameOver'; winner: TeamId | null };
@@ -252,6 +260,10 @@ export class Game implements GameView {
   private readonly auras = new Map<number, AuraTotals>();
   private shots: Shot[] = [];
   private transit: Transit[] = [];
+  /** King's guard (campaign): damage the king may still take this wave; Infinity = no guard. */
+  private guardLeft = Infinity;
+  /** The guard has stepped in for this wave. */
+  private guarding = false;
   /** Campaign node settings; null in the classic modes. */
   readonly campaign: CampaignConfig | null;
   /** Prophet Shuffle: its own random stream, so the rest of the game rolls as in All Prophet. */
@@ -651,6 +663,9 @@ export class Game implements GameView {
     const count = countMul ? Math.max(1, Math.round(wave.count * countMul)) : wave.count;
     this.spawnQueue = this.players.map(() => count);
     this.nextSpawnMs = this.timeMs;
+    const guard = this.campaign?.kingGuard;
+    this.guarding = false;
+    this.guardLeft = guard && !this.data.units[wave.creep]?.boss ? guard * this.king(0).maxHp : Infinity;
     if (wave.endless) {
       this.finaleGapS = this.data.rules.finaleFirstIntervalS;
       this.nextFinaleBatchMs = this.timeMs + this.nextFinaleGapMs();
@@ -826,6 +841,7 @@ export class Game implements GameView {
     const dt = TICK_MS / 1000;
     this.spawnWave();
     this.releaseLeaks();
+    if (this.guarding) this.guardKing();
     this.computeAuras();
     this.landShots();
     for (const u of [...this.units.values()]) {
@@ -1024,6 +1040,16 @@ export class Game implements GameView {
 
   private dealDamage(source: UnitState | null, target: UnitState, amount: number): void {
     if (target.dead || amount <= 0) return;
+    if (target.kind === 'king' && this.guardLeft !== Infinity) {
+      if (this.guarding) return;
+      if (amount >= this.guardLeft) {
+        amount = this.guardLeft;
+        this.guarding = true;
+        this.events.push({ type: 'kingGuard', team: target.team, lost: Math.round((this.campaign?.kingGuard ?? 0) * target.maxHp) });
+      }
+      this.guardLeft -= amount;
+      if (amount <= 0) return;
+    }
     target.hp -= amount;
     this.events.push({ type: 'damage', sourceId: source?.id ?? -1, targetId: target.id, amount, area: target.area, x: target.x, y: target.y });
     if (target.hp <= 0) this.kill(target, source);
@@ -1194,6 +1220,12 @@ export class Game implements GameView {
       if (u && !u.dead && u.area === TRANSIT_AREA) this.moveToArena(u, t.arena, ARENA.entryX);
     }
     this.transit = still;
+  }
+
+  /** The king's guard cuts down the creeps at the king (campaign, see CampaignConfig.kingGuard). */
+  private guardKing(): void {
+    const arena = this.arenaOf(0);
+    for (const u of [...this.units.values()]) if (!u.dead && u.area === arena && this.isAttacker(u)) this.kill(u, null);
   }
 
   private warpToKing(u: UnitState): void {

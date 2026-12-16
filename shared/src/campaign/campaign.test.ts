@@ -1,19 +1,29 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { LEGION_DATA } from '../data/legion.ts';
 import { botCommands } from '../sim/bot.ts';
 import { Game } from '../sim/game.ts';
 import { Rng } from '../sim/rng.ts';
 import { campaignBuilders, draftOptions, fighterTier, starterOptions } from './draft.ts';
+import { allCurses } from './curses.ts';
+import { allEvents, eventDef } from './events.ts';
 import { MAP_ROWS, MIN_FIGHTS, findNode, generateAct, isFight, type ActMap, type MapNode } from './map.ts';
-import { RELICS, applyRelics, relicOptions } from './relics.ts';
-import { ROSTER_CAP, SKIP_LUMBER, campaignData, kingMaxHp } from './rules.ts';
+import { addCurse, ambush, draftFor, runMods } from './ops.ts';
+import { DEMO_PACK, usePack, type CampaignPack } from './pack.ts';
+import { RELICS, allRelics, applyRelics, relicDef, relicOptions, type RelicDef } from './relics.ts';
+import { CARD_TEXT, CHOICE_TEXT, SCENE_TEXT, wrapLines } from './text.ts';
+import { ACT_HEAL, DRAFT_OPTIONS, KING_GUARD, PRICES, ROSTER_CAP, SKIP_LUMBER, campaignData, kingMaxHp } from './rules.ts';
 import {
+  RUN_VERSION,
+  chooseEvent,
   chooseReward,
   enterNode,
   finishBattle,
+  inFinale,
   kingMax,
+  leaveEvent,
   leaveShop,
   newRun,
+  nextAct,
   nodeBattle,
   parseRun,
   reachable,
@@ -230,7 +240,282 @@ describe('run', () => {
     expect(parseRun('{"version":99}')).toBeNull();
     // v1 saves (waves by map row) continue after the waves fought so far.
     const v1 = { ...run, version: 1, wave: undefined, stats: { ...run.stats, waves: 4 } };
-    expect(parseRun(JSON.stringify(v1))).toMatchObject({ version: 2, wave: 5 });
+    expect(parseRun(JSON.stringify(v1))).toMatchObject({ version: RUN_VERSION, wave: 5 });
     expect(parseRun('nope')).toBeNull();
+    // v2 saves knew one act: they get the fields the acts added.
+    const { curses: _c, seenEvents: _s, difficulty: _d, ...v2 } = { ...run, version: 2, stats: { waves: 2, nodes: 1, leaks: 0, elites: 0 } };
+    expect(parseRun(JSON.stringify(v2))).toMatchObject({ version: RUN_VERSION, curses: [], seenEvents: [], difficulty: 0, stats: { waves: 2, bosses: 0 } });
+  });
+});
+
+/** A stand-in for the full game's pack: three acts, a finale and a boss relic. */
+const BOSS_RELIC: RelicDef = { id: 'test-banner', name: 'Test Banner', text: 'TEST', rarity: 'boss', run: { restHeal: 0.1 } };
+const FULL: CampaignPack = { id: 'full', acts: 3, finale: { wave: 31, count: 6 }, relics: [BOSS_RELIC] };
+
+/** Walks a run to its end without simulating fights: every battle is won with the army unchanged. */
+function walk(run: RunState, onStep?: (run: RunState) => void): RunState {
+  for (let step = 0; step < 400 && run.status !== 'won' && run.status !== 'lost'; step++) {
+    onStep?.(run);
+    if (run.status === 'map') run = enterNode(run, D, reachable(run)[0]!.id);
+    else if (run.status === 'battle') run = finishBattle(run, D, { won: true, state: run.army });
+    else if (run.status === 'reward') run = chooseReward(run, D, 0, run.army.players[0]!.fighters[0]);
+    else if (run.status === 'shop') run = leaveShop(run);
+    else if (run.status === 'rest') run = rest(run, D, 'heal');
+    else if (run.status === 'act') run = nextAct(run);
+    else if (run.status === 'event') {
+      const def = eventDef(run.event!.id)!;
+      if (run.event!.result === undefined) run = chooseEvent(run, D, def.choices.findIndex((c) => !c.can || c.can(run, D)));
+      else run = leaveEvent(run);
+    }
+  }
+  return run;
+}
+
+describe('acts', () => {
+  afterEach(() => usePack(DEMO_PACK));
+
+  it('ends the demo with the first boss', () => {
+    const run = walk(newRun(D, 11, 'clockwork'));
+    expect(run.status).toBe('won');
+    expect(run.act).toBe(1);
+    expect(run.stats.bosses).toBe(1);
+    expect(nextAct(run)).toBe(run);
+  });
+
+  it('plays three acts and the finale with the full pack', () => {
+    usePack(FULL);
+    const acts: number[] = [];
+    const bossWaves: number[] = [];
+    const run = walk(newRun(D, 11, 'clockwork'), (r) => {
+      if (r.status === 'act') acts.push(r.act);
+      if (r.status === 'battle' && findNode(r.map, r.at!)!.kind === 'boss') bossWaves.push(nodeBattle(r, D)!.campaign.firstWave);
+    });
+    expect(run.status).toBe('won');
+    expect(acts).toEqual([1, 2, 3]);
+    expect(bossWaves).toEqual([10, 20, 30, 31]);
+    expect(run.act).toBe(4);
+    expect(inFinale(run)).toBe(true);
+    expect(run.stats.bosses).toBe(4);
+    // The only boss relic was offered and taken after the first boss.
+    expect(run.relics).toContain(BOSS_RELIC.id);
+    expect(runMods(run).restHeal).toBeCloseTo(0.1);
+  });
+
+  it('rewards an act boss with a boss relic, a higher draft and a healed king', () => {
+    usePack(FULL);
+    let run = newRun(D, 3, 'grove');
+    const boss = run.map.rows.at(-1)![0]!;
+    run = { ...run, at: boss.id, status: 'battle', wave: 10 };
+    run.army.king.hp = 100;
+    run = finishBattle(run, D, { won: true, state: run.army });
+    expect(run.status).toBe('reward');
+    expect(run.rewards.map((r) => r.kind)).toEqual(['relic', 'draft']);
+    expect(run.rewards[0]!.options).toHaveLength(3);
+    expect(run.rewards[0]!.options[0]).toBe(BOSS_RELIC.id);
+    expect(run.rewards[1]!.options.every((id) => fighterTier(D, id) <= 4)).toBe(true);
+    expect(run.army.king.hp).toBe(100 + Math.round(kingMax(run, D) * ACT_HEAL));
+    run = chooseReward(chooseReward(run, D, null), D, null);
+    expect(run.status).toBe('act');
+    const act2 = nextAct(run);
+    expect(act2).toMatchObject({ act: 2, at: null, status: 'map' });
+    expect(reachable(act2)).toHaveLength(3);
+    expect(nodeWaves(act2, reachable(act2)[0]!)).toEqual([11, 12]);
+    expect(nodeWaves(act2, act2.map.rows.at(-1)![0]!)).toEqual([20, 20]);
+  });
+
+  it('has a rest or a shop before the finale, then one fixed wave without the guard', () => {
+    usePack(FULL);
+    const map = generateAct(1, 4);
+    expect(map.rows.map((r) => r.map((n) => n.kind))).toEqual([['rest', 'shop'], ['boss']]);
+    expect(map.rows[1]![0]!.waves).toEqual([31, 31]);
+    const data = campaignData(D, []);
+    expect(data.waves[30]).toMatchObject({ creep: D.waves[30]!.creep, count: 6 });
+    expect(data.waves[30]!.endless).toBeUndefined();
+    let run: RunState = { ...newRun(D, 1, 'grove'), act: 4, map, wave: 31 };
+    run = enterNode(run, D, map.rows[0]![0]!.id);
+    run = enterNode(rest(run, D, 'heal'), D, map.rows[1]![0]!.id);
+    expect(nodeBattle(run, D)!.campaign.kingGuard).toBeUndefined();
+    // Earlier acts guard the king.
+    let early = newRun(D, 1, 'grove');
+    early = enterNode(early, D, reachable(early)[0]!.id);
+    expect(nodeBattle(early, D)!.campaign.kingGuard).toBe(KING_GUARD);
+  });
+
+  it('makes the creeps tougher on hard', () => {
+    const creep = D.waves[0]!.creep;
+    const hard = runDataOf(newRun(D, 1, 'grove', { difficulty: 1 }));
+    expect(hard.units[creep]!.hp).toBe(Math.round(D.units[creep]!.hp * 1.25));
+    expect(newRun(D, 1, 'grove', { difficulty: 9 }).difficulty).toBe(0);
+  });
+});
+
+const runDataOf = (run: RunState) => campaignData(D, run.relics, run.curses, run.difficulty);
+
+describe('king guard', () => {
+  /** Waves 8-9 against an empty lane: every creep reaches the king. */
+  function leakAll(guard: boolean) {
+    let run = newRun(D, 5, 'grove');
+    run = { ...run, wave: 8 };
+    run = enterNode(run, D, reachable(run)[0]!.id);
+    const b = nodeBattle(run, D)!;
+    const { kingGuard, ...bare } = b.campaign;
+    const g = new Game({ seed: b.seed, data: b.data, players: [{ id: 'me', name: 'Me', team: 0, builder: run.builder }], campaign: guard ? b.campaign : bare });
+    let guards = 0;
+    for (let i = 0; i < 100_000 && g.phase !== 'over'; i++) {
+      g.apply({ type: 'startWave', player: 0 });
+      guards += g.tick().filter((e) => e.type === 'kingGuard').length;
+    }
+    return { g, guards, max: kingMax(run, D), kingGuard: kingGuard! };
+  }
+
+  it('caps what a wave of leaks costs the king and clears the rest', () => {
+    const { g, guards, max, kingGuard } = leakAll(true);
+    expect(g.winner).toBe(0);
+    expect(guards).toBe(2);
+    const hp = g.campaignState().king.hp;
+    expect(hp).toBeGreaterThanOrEqual(max * (1 - 2 * kingGuard) - 1);
+    expect(hp).toBeLessThan(max * 0.5);
+  });
+
+  it('is what keeps that king alive', () => {
+    expect(leakAll(false).g.winner).not.toBe(0);
+  });
+});
+
+describe('events and curses', () => {
+  afterEach(() => usePack(DEMO_PACK));
+
+  /** A run standing in an event, with an army to drill and resources to spend. */
+  function inEvent(id: string): RunState {
+    const run = newRun(D, 4, 'clockwork');
+    const node = run.map.rows[1]![0]!;
+    node.kind = 'event';
+    const me = run.army.players[0]!;
+    me.gold = 500;
+    me.lumber = 500;
+    run.army.units = [{ owner: 0, def: me.fighters[0]!, col: 0, row: 0, invested: 10 }];
+    return { ...run, at: node.id, status: 'event', event: { id } };
+  }
+
+  it('puts events on the map and shows each once before repeating', () => {
+    let seen = 0;
+    for (let seed = 1; seed <= 50; seed++) seen += generateAct(seed, 1).rows.flat().filter((n) => n.kind === 'event').length;
+    expect(seen).toBeGreaterThan(20);
+    let run = newRun(D, 4, 'clockwork');
+    const ids: string[] = [];
+    for (let i = 0; i < allEvents().length; i++) {
+      const node = run.map.rows[0]![0]!;
+      node.kind = 'event';
+      run = enterNode({ ...run, at: null, status: 'map' }, D, node.id);
+      expect(run.status).toBe('event');
+      ids.push(run.event!.id);
+      run = leaveEvent(chooseEvent(run, D, eventDef(run.event!.id)!.choices.length - 1));
+      expect(run.status).toBe('map');
+    }
+    expect(new Set(ids).size).toBe(allEvents().length);
+  });
+
+  it('applies every choice of every event the same way each time, without touching the input', () => {
+    for (const def of allEvents()) {
+      def.choices.forEach((choice, i) => {
+        const run = inEvent(def.id);
+        const before = JSON.stringify(run);
+        if (choice.can && !choice.can(run, D)) throw new Error(`${def.id}/${choice.label} can't be tested`);
+        const a = chooseEvent(run, D, i);
+        expect(JSON.stringify(run)).toBe(before);
+        expect(a).toEqual(chooseEvent(run, D, i));
+        expect(a.event!.result).toMatch(/\S/);
+        // The outcome is read first; a second choice is refused.
+        expect(chooseEvent(a, D, 0)).toBe(a);
+        expect(leaveEvent(a).status).toBe('map');
+        expect(leaveEvent(a).event).toBeUndefined();
+      });
+    }
+  });
+
+  it('refuses choices the run cannot pay for', () => {
+    const run = inEvent('goblin-directions');
+    run.army.players[0]!.gold = 0;
+    expect(chooseEvent(run, D, 0)).toBe(run);
+    expect(leaveEvent(run)).toBe(run);
+    expect(chooseEvent(run, D, 1).event!.result).toBeTruthy();
+  });
+
+  it('drills a built fighter into its upgrade at the cost of king HP', () => {
+    const run = inEvent('training-grounds');
+    const after = chooseEvent(run, D, 0);
+    expect(D.units[run.army.units[0]!.def]!.upgradesTo).toContain(after.army.units[0]!.def);
+    expect(after.army.king.hp).toBe(run.army.king.hp - Math.round(kingMax(run, D) * 0.1));
+  });
+
+  it('can turn the node into an elite fight that pays a prize', () => {
+    let run = inEvent('royal-banquet');
+    ambush(run, new Rng(1), 40);
+    expect(run.status).toBe('battle');
+    expect(run.event).toBeUndefined();
+    const b = nodeBattle(run, D)!;
+    expect(b.node.kind).toBe('elite');
+    expect(b.campaign.affix).toBeDefined();
+    const gold = run.army.players[0]!.gold;
+    run = finishBattle(run, D, { won: true, state: run.army });
+    expect(run.army.players[0]!.gold).toBe(gold + 40);
+    expect(run.rewards.map((r) => r.kind)).toEqual(['draft', 'relic']);
+  });
+
+  it('carries curses in the data and the drafts until a shop lifts them', () => {
+    let run = newRun(D, 4, 'clockwork');
+    expect(draftFor({ ...run }, D, new Rng(1))).toHaveLength(DRAFT_OPTIONS);
+    for (const c of allCurses()) expect(addCurse(run, D, c.id)).toBe(true);
+    expect(addCurse(run, D, 'leaky-roof')).toBe(false);
+    expect(runDataOf(run).units.king!.hpRegen).toBe(0);
+    expect(draftFor({ ...run }, D, new Rng(1))).toHaveLength(DRAFT_OPTIONS - 1);
+    // One-off twists from events are used up by the draft.
+    const twisted: RunState = { ...run, draftBonus: 1, rival: { builder: 'grove', drafts: 1 } };
+    const offer = draftFor(twisted, D, new Rng(1));
+    expect(offer).toHaveLength(DRAFT_OPTIONS);
+    expect(D.builders.grove!.fighters).toContain(offer[0]);
+    expect(twisted.draftBonus).toBeUndefined();
+    expect(twisted.rival).toBeUndefined();
+    const shop = run.map.rows[0]![0]!;
+    shop.kind = 'shop';
+    run = enterNode(run, D, shop.id);
+    const cleanse = run.shop.findIndex((o) => o.kind === 'cleanse');
+    expect(run.shop[cleanse]!.price).toBe(PRICES.cleanse);
+    run.army.players[0]!.lumber = PRICES.cleanse;
+    const curses = run.curses.length;
+    run = shopBuy(run, D, cleanse);
+    expect(run.curses).toHaveLength(curses - 1);
+  });
+
+  it('keeps every text within its card', () => {
+    const fits = (text: string, box: { width: number; lines: number }) => {
+      const lines = wrapLines(text, box.width);
+      return lines.length <= box.lines && lines.every((l) => l.length <= box.width);
+    };
+    for (const r of allRelics()) expect(fits(r.text, CARD_TEXT), r.id).toBe(true);
+    for (const r of allRelics()) expect(wrapLines(r.name.toUpperCase(), CARD_TEXT.width).length, r.id).toBeLessThanOrEqual(2);
+    for (const c of allCurses()) expect(c.text.length, c.id).toBeLessThanOrEqual(44);
+    for (const e of allEvents()) {
+      expect(fits(e.text, SCENE_TEXT), e.id).toBe(true);
+      expect(e.choices.length, e.id).toBeLessThanOrEqual(3);
+      for (const c of e.choices) {
+        expect(c.label.length, `${e.id}/${c.label}`).toBeLessThanOrEqual(12);
+        expect(fits(c.text, CHOICE_TEXT), `${e.id}/${c.label}`).toBe(true);
+      }
+    }
+  });
+
+  it('adds the pack\'s relics to the base ones and discounts the shop', () => {
+    usePack(FULL);
+    expect(relicDef(BOSS_RELIC.id)).toBe(BOSS_RELIC);
+    expect(relicDef('constructor')).toBeUndefined();
+    // Boss relics never show up in shops or treasure.
+    for (let seed = 1; seed <= 30; seed++) expect(relicOptions(new Rng(seed), [], 20)).not.toContain(BOSS_RELIC.id);
+    let run = newRun(D, 4, 'clockwork');
+    run.relics = ['merchants-seal'];
+    const shop = run.map.rows[0]![0]!;
+    shop.kind = 'shop';
+    run = enterNode(run, D, shop.id);
+    expect(run.shop.find((o) => o.kind === 'heal')!.price).toBe(Math.round(PRICES.heal * 0.8));
   });
 });

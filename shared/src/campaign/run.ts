@@ -1,43 +1,52 @@
 import type { CampaignConfig, CampaignStart } from '../sim/game.ts';
 import { Rng } from '../sim/rng.ts';
 import type { GameData } from '../sim/types.ts';
-import { watchData, watchMap, type WatchState } from './watch.ts';
-import { draftOptions, starterOptions } from './draft.ts';
-import { AFFIXES, findNode, generateAct, isFight, type ActMap, type MapNode } from './map.ts';
+import { watchMap, type WatchState } from './watch.ts';
+import { starterOptions } from './draft.ts';
+import { eventDef, pickEvent } from './events.ts';
+import { AFFIXES, findNode, generateAct, isFight, isFinale, type ActMap, type MapNode } from './map.ts';
+import { draftFor, gainRelic, heal, kingMax, queueDraft, queueRelics, runData, runMods } from './ops.ts';
 import { pack } from './pack.ts';
-import { PIGGY_BANK, PIGGY_MAX, PIGGY_RATE, RELICS, TIN_CROWN, TIN_CROWN_HP, relicOptions } from './relics.ts';
+import { PIGGY_BANK, PIGGY_MAX, PIGGY_RATE, relicOptions } from './relics.ts';
 import {
+  ACT_HEAL,
   ACT_WAVES,
-  DRAFT_TIERS,
+  DIFFICULTIES,
+  KING_GUARD,
   PRICES,
   REST_HEAL,
   ROSTER_CAP,
   SHOP_HEAL,
   SKIP_LUMBER,
-  campaignData,
   incomeAt,
-  kingMaxHp,
   seedFor,
 } from './rules.ts';
+
+export { kingMax, runData } from './ops.ts';
 
 /**
  * A campaign run: pure data plus pure transitions (each returns a new state, invalid actions return
  * the input unchanged). The client renders it and persists it; battles run in a normal Game built
  * from `nodeBattle`, whose snapshot comes back through `finishBattle`.
  */
-export const RUN_VERSION = 2;
+export const RUN_VERSION = 3;
 
-export type RunStatus = 'rescue' | 'map' | 'battle' | 'reward' | 'shop' | 'rest' | 'won' | 'lost';
+/** `act`: an act's boss is beaten and its rewards are taken; `nextAct` moves on. */
+export type RunStatus = 'rescue' | 'map' | 'battle' | 'reward' | 'shop' | 'rest' | 'event' | 'act' | 'won' | 'lost';
 
 export type Reward = { kind: 'draft'; options: string[] } | { kind: 'relic'; options: string[] };
 
-export type ShopOffer = { kind: 'relic'; relic: string; price: number; sold?: boolean } | { kind: 'heal' | 'draft'; price: number; sold?: boolean };
+export type ShopOffer =
+  | { kind: 'relic'; relic: string; price: number; sold?: boolean }
+  /** `cleanse` lifts the oldest curse. */
+  | { kind: 'heal' | 'draft' | 'cleanse'; price: number; sold?: boolean };
 
 export interface RunStats {
   waves: number;
   nodes: number;
   leaks: number;
   elites: number;
+  bosses: number;
 }
 
 export interface RunState {
@@ -46,20 +55,32 @@ export interface RunState {
   version: number;
   seed: number;
   builder: string;
+  /** Index into DIFFICULTIES. */
+  difficulty: number;
+  /** 1-based; one past the pack's acts while the finale is played. */
   act: number;
   map: ActMap;
   /** Next wave the run fights (absolute wave number). Only fights advance it, so detours skip nothing. */
   wave: number;
-  /** Node entered last (null before the first). */
+  /** Node entered last (null before the first of an act). */
   at: string | null;
   visited: string[];
   relics: string[];
+  curses: string[];
+  /** Events met so far: a run shows each once before any repeats. */
+  seenEvents: string[];
+  /** The event on screen; `result` once a choice is made. */
+  event?: { id: string; result?: string };
+  /** Drafts left that offer one fighter more. */
+  draftBonus?: number;
+  /** Drafts left that draw on another builder's fighters. */
+  rival?: { builder: string; drafts: number };
   /** Army between nodes. players[i].income holds only the extra income (king upgrades); base income is added per node. */
   army: CampaignStart;
   /** Choices still to make, first one shown. */
   rewards: Reward[];
   /** Where to go once the rewards are done. */
-  returnTo: 'map' | 'shop';
+  returnTo: 'map' | 'shop' | 'act';
   shop: ShopOffer[];
   status: RunStatus;
   stats: RunStats;
@@ -67,18 +88,26 @@ export interface RunState {
 
 const clone = (run: RunState): RunState => JSON.parse(JSON.stringify(run)) as RunState;
 
-export function newRun(d: GameData, seed: number, builder: string): RunState {
+export interface RunOptions {
+  difficulty?: number;
+}
+
+export function newRun(d: GameData, seed: number, builder: string, options: RunOptions = {}): RunState {
   const r = d.rules;
+  const difficulty = options.difficulty !== undefined && DIFFICULTIES[options.difficulty] ? options.difficulty : 0;
   return {
     version: RUN_VERSION,
     seed: seed >>> 0,
     builder,
+    difficulty,
     act: 1,
     map: generateAct(seed, 1),
     wave: 1,
     at: null,
     visited: [],
     relics: [],
+    curses: [],
+    seenEvents: [],
     army: {
       players: [
         {
@@ -99,7 +128,7 @@ export function newRun(d: GameData, seed: number, builder: string): RunState {
     returnTo: 'map',
     shop: [],
     status: 'map',
-    stats: { waves: 0, nodes: 0, leaks: 0, elites: 0 },
+    stats: { waves: 0, nodes: 0, leaks: 0, elites: 0, bosses: 0 },
   };
 }
 
@@ -126,17 +155,17 @@ export function reachable(run: RunState): MapNode[] {
   return at.next.map((id) => findNode(run.map, id)!).filter(Boolean);
 }
 
-/** Data the run's games use: the base data with campaign rules and the run's relics. */
-export function runData(run: RunState, base: GameData): GameData {
-  const data = campaignData(base, run.relics);
-  return run.watch ? watchData(data, run.wave) : data;
-}
-
-export function kingMax(run: RunState, base: GameData): number {
-  return kingMaxHp(runData(run, base), run.army.king.levels.hp);
+/** True while the run plays the pack's last battle (the map after the final act). */
+export function inFinale(run: RunState): boolean {
+  return !run.watch && isFinale(run.act);
 }
 
 const rngFor = (run: RunState, ...parts: (string | number)[]) => new Rng(seedFor(run.seed, ...parts));
+
+/** A shop price after the run's discounts. */
+function priced(run: RunState, price: number): number {
+  return Math.max(1, Math.round(price * (1 - Math.min(0.9, runMods(run).shopDiscount))));
+}
 
 export function enterNode(run: RunState, base: GameData, nodeId: string): RunState {
   if (!reachable(run).some((n) => n.id === nodeId)) return run;
@@ -153,10 +182,12 @@ export function enterNode(run: RunState, base: GameData, nodeId: string): RunSta
       break;
     case 'shop': {
       const rng = rngFor(next, 'shop', node.id);
+      const cleanse: ShopOffer[] = next.curses.length ? [{ kind: 'cleanse', price: priced(next, PRICES.cleanse) }] : [];
       next.shop = [
-        ...relicOptions(rng, next.relics, 2).map((relic): ShopOffer => ({ kind: 'relic', relic, price: PRICES.relic })),
-        { kind: 'heal', price: PRICES.heal },
-        { kind: 'draft', price: PRICES.draft },
+        ...relicOptions(rng, next.relics, 2).map((relic): ShopOffer => ({ kind: 'relic', relic, price: priced(next, PRICES.relic) })),
+        { kind: 'heal', price: priced(next, PRICES.heal) },
+        { kind: 'draft', price: priced(next, PRICES.draft) },
+        ...cleanse,
       ];
       next.status = 'shop';
       break;
@@ -165,12 +196,29 @@ export function enterNode(run: RunState, base: GameData, nodeId: string): RunSta
       next.status = 'rest';
       break;
     case 'treasure':
-      next.rewards = [{ kind: 'relic', options: relicOptions(rngFor(next, 'treasure', node.id), next.relics, 2) }];
-      next.returnTo = 'map';
-      settleRewards(next);
+      treasure(next, node);
       break;
+    case 'event': {
+      const id = pickEvent(rngFor(next, 'event', node.id), next.act, next.seenEvents);
+      // A build without events: the node is a treasure.
+      if (!id) {
+        treasure(next, node);
+        break;
+      }
+      next.event = { id };
+      if (!next.seenEvents.includes(id)) next.seenEvents.push(id);
+      next.status = 'event';
+      break;
+    }
   }
   return next;
+}
+
+function treasure(run: RunState, node: MapNode): void {
+  run.rewards = [];
+  queueRelics(run, relicOptions(rngFor(run, 'treasure', node.id), run.relics, 2));
+  run.returnTo = 'map';
+  settleRewards(run);
 }
 
 /**
@@ -208,7 +256,14 @@ export function nodeBattle(run: RunState, base: GameData): NodeBattle | null {
     data,
     seed: seedFor(run.seed, 'battle', node.id),
     node,
-    campaign: { firstWave, lastWave, start, ...(affix ? { affix } : {}), ...(run.watch ? { watch: { ...run.watch } } : {}) },
+    campaign: {
+      firstWave,
+      lastWave,
+      start,
+      ...(affix ? { affix } : {}),
+      // The prologue has its barricades instead; the last battle is all or nothing.
+      ...(run.watch ? { watch: { ...run.watch } } : inFinale(run) ? {} : { kingGuard: KING_GUARD }),
+    },
   };
 }
 
@@ -247,25 +302,29 @@ export function finishBattle(run: RunState, base: GameData, result: BattleResult
     return next;
   }
   for (const p of next.army.players) p.income = Math.max(0, p.income - incomeAt(firstWave));
+  if (node.prize) for (const p of next.army.players) p.gold += node.prize;
   if (next.relics.includes(PIGGY_BANK)) {
     for (const p of next.army.players) p.gold += Math.min(PIGGY_MAX, Math.floor(p.gold * PIGGY_RATE));
   }
-  if (node.kind === 'boss' && next.act >= pack().acts) {
+  const boss = node.kind === 'boss';
+  if (boss) next.stats.bosses++;
+  if (boss && (inFinale(next) || (next.act >= pack().acts && !pack().finale))) {
     next.status = 'won';
     return next;
   }
-  const tiers = DRAFT_TIERS[next.act] ?? DRAFT_TIERS[1]!;
-  const bonus = node.kind === 'elite' || node.kind === 'boss' ? 1 : 0;
-  const window: [number, number] = [tiers[0], Math.min(6, tiers[1] + bonus)];
   const rng = rngFor(next, 'reward', node.id);
-  const options = draftOptions(base, next.builder, next.army.players[0]!.fighters, window, rng);
-  next.rewards = options.length ? [{ kind: 'draft', options }] : [];
+  next.rewards = [];
+  // An act's boss: a boss relic first, then the draft, and the king catches his breath.
+  if (boss) {
+    queueRelics(next, relicOptions(rng, next.relics, 3, true));
+    heal(next, base, ACT_HEAL);
+  }
+  queueDraft(next, draftFor(next, base, rng, node.kind === 'elite' || boss ? 1 : 0));
   if (node.kind === 'elite') {
     next.stats.elites++;
-    const relics = relicOptions(rng, next.relics, 2);
-    if (relics.length) next.rewards.push({ kind: 'relic', options: relics });
+    queueRelics(next, relicOptions(rng, next.relics, 2));
   }
-  next.returnTo = 'map';
+  next.returnTo = boss ? 'act' : 'map';
   settleRewards(next);
   return next;
 }
@@ -305,33 +364,57 @@ export function chooseReward(run: RunState, base: GameData, pick: number | null,
   return next;
 }
 
-function gainRelic(run: RunState, base: GameData, id: string): void {
-  if (!Object.hasOwn(RELICS, id) || run.relics.includes(id)) return;
-  run.relics.push(id);
-  // A bigger crown also fills the new HP.
-  if (id === TIN_CROWN) run.army.king.hp += Math.round(base.units[base.rules.king.unit]!.hp * TIN_CROWN_HP);
+/** After an act's boss and its rewards: on to the next act's map, or the stop before the finale. */
+export function nextAct(run: RunState): RunState {
+  if (run.status !== 'act') return run;
+  const next = clone(run);
+  next.act++;
+  next.map = generateAct(next.seed, next.act);
+  next.at = null;
+  next.returnTo = 'map';
+  next.status = 'map';
+  return next;
 }
 
-function heal(run: RunState, base: GameData, share: number): void {
-  const max = kingMax(run, base);
-  run.army.king.hp = Math.min(max, run.army.king.hp + Math.round(max * share));
+/** Takes choice `index` of the event on screen; its outcome stays up until `leaveEvent`. */
+export function chooseEvent(run: RunState, base: GameData, index: number): RunState {
+  const def = run.event && eventDef(run.event.id);
+  const choice = def?.choices[index];
+  if (run.status !== 'event' || !run.event || run.event.result !== undefined || !choice) return run;
+  if (choice.can && !choice.can(run, base)) return run;
+  const next = clone(run);
+  next.rewards = [];
+  const result = choice.apply(next, { base, rng: rngFor(next, 'event', next.at ?? '', index) });
+  // A choice may start a fight at once (ops.ts `ambush`); then there is nothing to read.
+  if (next.status === 'event' && next.event) next.event.result = result;
+  return next;
+}
+
+export function leaveEvent(run: RunState): RunState {
+  if (run.status !== 'event' || run.event?.result === undefined) return run;
+  const next = clone(run);
+  delete next.event;
+  next.returnTo = 'map';
+  settleRewards(next);
+  return next;
 }
 
 export function shopBuy(run: RunState, base: GameData, index: number): RunState {
   const offer = run.shop[index];
   const me = run.army.players[0]!;
   if (run.status !== 'shop' || !offer || offer.sold || me.lumber < offer.price) return run;
+  if (offer.kind === 'cleanse' && !run.curses.length) return run;
   const next = clone(run);
   const o = next.shop[index]!;
   next.army.players[0]!.lumber -= o.price;
   o.sold = true;
   if (o.kind === 'relic') gainRelic(next, base, o.relic);
   else if (o.kind === 'heal') heal(next, base, SHOP_HEAL);
+  else if (o.kind === 'cleanse') next.curses.shift();
   else {
-    const tiers = DRAFT_TIERS[next.act] ?? DRAFT_TIERS[1]!;
-    const options = draftOptions(base, next.builder, next.army.players[0]!.fighters, tiers, rngFor(next, 'shop-draft', next.at ?? ''));
-    if (options.length) {
-      next.rewards = [{ kind: 'draft', options }];
+    next.rewards = [];
+    queueDraft(next, draftFor(next, base, rngFor(next, 'shop-draft', next.at ?? '')));
+    if (next.rewards.length) {
       next.returnTo = 'shop';
       settleRewards(next);
     }
@@ -347,11 +430,16 @@ export function leaveShop(run: RunState): RunState {
   return next;
 }
 
+/** Share of his max HP a rest heals the king in this run. */
+export function restHeal(run: RunState): number {
+  return REST_HEAL + runMods(run).restHeal;
+}
+
 /** Rest: heal the king, or train (one more worker; gold if workers are maxed). */
 export function rest(run: RunState, base: GameData, choice: 'heal' | 'train'): RunState {
   if (run.status !== 'rest') return run;
   const next = clone(run);
-  if (choice === 'heal') heal(next, base, REST_HEAL);
+  if (choice === 'heal') heal(next, base, restHeal(next));
   else {
     const me = next.army.players[0]!;
     if (me.workers < base.rules.maxWorkers) me.workers++;
@@ -370,6 +458,14 @@ export function parseRun(json: string): RunState | null {
     if (run.version === 1) {
       run.wave = (run.stats?.waves ?? 0) + 1;
       run.version = 2;
+    }
+    // v2 knew one act: no curses, events, difficulty or boss count.
+    if (run.version === 2) {
+      run.difficulty = 0;
+      run.curses = [];
+      run.seenEvents = [];
+      run.stats = { ...run.stats, bosses: 0 };
+      run.version = 3;
     }
     if (run.version !== RUN_VERSION) return null;
     return run;

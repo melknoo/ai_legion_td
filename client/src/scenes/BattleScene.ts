@@ -6,7 +6,8 @@ import {
   LEGION_DATA,
   MELEE_RANGE,
   MODE_IDS,
-  RELICS,
+  curseDef,
+  relicDef,
   STATUS,
   canReposition,
   finishBattle,
@@ -254,7 +255,11 @@ export class BattleScene extends Phaser.Scene {
       this.time.delayedCall(1550, () => this.toMenu());
       return;
     }
-    const title = !won ? 'DEFEAT...' : this.campaign.status === 'won' ? 'ACT CLEARED!' : node?.kind === 'elite' ? 'ELITE DEFEATED!' : 'BATTLE WON!';
+    const title = !won
+      ? 'DEFEAT...'
+      : this.campaign.status === 'won'
+        ? this.campaign.act > 1 ? 'VICTORY!' : 'ACT CLEARED!'
+        : node?.kind === 'boss' ? 'ACT CLEARED!' : node?.kind === 'elite' ? 'ELITE DEFEATED!' : 'BATTLE WON!';
     const reason = won ? `${me.leaks ? `${me.leaks} LEAKS` : 'NO LEAKS'}` : `YOUR KING FELL IN WAVE ${game.wave}`;
     const keys = TOUCH ? [] : ['', 'ENTER: CONTINUE'];
     const bottom = this.ui.showBanner([title, reason, ...keys], 0);
@@ -365,8 +370,17 @@ export class BattleScene extends Phaser.Scene {
     this.paused = true;
     this.selectedBuild = null;
     const leave = this.campaign ? { label: this.campaign.watch ? 'BACK TO WATCH' : 'BACK TO MAP', action: () => this.toMenu() } : { label: 'QUIT TO MENU', action: () => this.toMenu() };
-    // Campaign: what the run's relics do, next to the menu.
-    const relics = (this.campaign?.relics ?? []).flatMap((id) => (Object.hasOwn(RELICS, id) ? [RELICS[id]!.text] : []));
+    // Campaign: what the run's relics and curses do, next to the menu. A long list shows names only, in two columns.
+    const carried = [
+      ...(this.campaign?.relics ?? []).flatMap((id) => relicDef(id) ?? []),
+      ...(this.campaign?.curses ?? []).flatMap((id) => curseDef(id) ?? []),
+    ];
+    const brief = carried.length > 6 || carried.some((c) => c.text.length > 36);
+    const names = carried.map((c) => c.name.toUpperCase().slice(0, 17));
+    const relics = !brief
+      ? carried.map((c) => c.text)
+      : Array.from({ length: Math.ceil(names.length / 2) }, (_, i) => `${names[2 * i]!.padEnd(18)}${names[2 * i + 1] ?? ''}`.trimEnd());
+    const curses = this.campaign?.curses.length ?? 0;
     this.ui.showPause(
       [
         { label: 'RESUME', action: () => this.togglePause() },
@@ -374,7 +388,7 @@ export class BattleScene extends Phaser.Scene {
         { label: 'HOW TO PLAY', action: () => this.ui.openHelp() },
         leave,
       ],
-      relics.length ? { title: 'YOUR RELICS', lines: relics } : undefined,
+      relics.length ? { title: curses ? 'YOUR RELICS AND CURSES' : 'YOUR RELICS', lines: relics } : undefined,
     );
   }
 
@@ -1203,6 +1217,10 @@ export class BattleScene extends Phaser.Scene {
           sfx(this, 'leak');
           this.ui.floatText('LEAK!', 0xff5050, VIEW_W - 60, FIELD_TOP + 14);
         }
+        return;
+      case 'kingGuard':
+        this.shake(200, 0.008);
+        this.ui.showBanner(["THE KING'S GUARD STEPS IN", `THIS WAVE COST THE KING ${ev.lost} HP`], 2200);
         return;
       case 'phase': {
         // Each build phase starts on the fighters, each wave on the sends.

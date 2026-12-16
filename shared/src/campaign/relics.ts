@@ -1,17 +1,22 @@
 import { Rng } from '../sim/rng.ts';
 import { MELEE_RANGE, type GameData, type UnitDef } from '../sim/types.ts';
+import { pack } from './pack.ts';
+import type { RunMods } from './rules.ts';
 
 /**
  * Relics: run-long boons. Most change a copy of the game data (stats, abilities, rules), so the
- * sim needs no special cases; the few run-level ones (interest, pickup heal) live in run.ts.
+ * sim needs no special cases. Run-level ones add to the run's modifiers (`run`, summed in ops.ts);
+ * the few with rules of their own (interest, pickup heal) live in run.ts and ops.ts.
  */
 export interface RelicDef {
   id: string;
   name: string;
   /** One HUD line, upper case. */
   text: string;
-  rarity: 'common' | 'rare';
+  /** Boss relics only come from act bosses. */
+  rarity: 'common' | 'rare' | 'boss';
   data?: (d: GameData) => GameData;
+  run?: Partial<RunMods>;
 }
 
 /** Every fighter id a builder can field: base fighters and all their upgrades. */
@@ -34,14 +39,29 @@ function upgradeIds(d: GameData): Set<string> {
   return ups;
 }
 
-function mapUnits(d: GameData, ids: Iterable<string>, fn: (u: UnitDef) => UnitDef): GameData {
+export function mapUnits(d: GameData, ids: Iterable<string>, fn: (u: UnitDef) => UnitDef): GameData {
   const units = { ...d.units };
   for (const id of ids) if (units[id]) units[id] = fn(units[id]!);
   return { ...d, units };
 }
 
-const isMelee = (u: UnitDef) => u.attack.range <= MELEE_RANGE;
-const fightersWhere = (d: GameData, pred: (u: UnitDef) => boolean) => [...fighterIds(d)].filter((id) => pred(d.units[id]!));
+export const isMelee = (u: UnitDef) => u.attack.range <= MELEE_RANGE;
+export const fightersWhere = (d: GameData, pred: (u: UnitDef) => boolean) => [...fighterIds(d)].filter((id) => pred(d.units[id]!));
+
+/** Fighters of the builders' first `maxTier` tiers (by cost rank), with everything they upgrade to. */
+function lowTierIds(d: GameData, maxTier: number): Set<string> {
+  const ids = new Set<string>();
+  const todo = Object.values(d.builders).flatMap((b) =>
+    [...b.fighters].sort((a, c) => (d.units[a]?.goldCost ?? 0) - (d.units[c]?.goldCost ?? 0)).slice(0, maxTier),
+  );
+  while (todo.length) {
+    const id = todo.pop()!;
+    if (ids.has(id) || !d.units[id]) continue;
+    ids.add(id);
+    todo.push(...(d.units[id]!.upgradesTo ?? []));
+  }
+  return ids;
+}
 
 export const PIGGY_BANK = 'piggy-bank';
 export const TIN_CROWN = 'tin-crown';
@@ -107,13 +127,53 @@ const RELIC_LIST: RelicDef[] = [
     rarity: 'rare',
     data: (d) => mapUnits(d, upgradeIds(d), (u) => (u.goldCost ? { ...u, goldCost: Math.round(u.goldCost * 0.85) } : u)),
   },
+  {
+    id: 'merchants-seal',
+    name: "Merchant's Seal",
+    text: 'SHOP PRICES 20% LOWER',
+    rarity: 'common',
+    run: { shopDiscount: 0.2 },
+  },
+  {
+    id: 'lucky-clover',
+    name: 'Lucky Clover',
+    text: 'DRAFTS OFFER ONE MORE FIGHTER',
+    rarity: 'rare',
+    run: { draftOptions: 1 },
+  },
+  {
+    id: 'bramble-cloak',
+    name: 'Bramble Cloak',
+    text: 'TIER 1-2 FIGHTERS GET 15% THORNS',
+    rarity: 'rare',
+    data: (d) => mapUnits(d, lowTierIds(d, 2), (u) => ({ ...u, abilities: [...(u.abilities ?? []), { name: 'Bramble Cloak', kind: 'thorns', ratio: 0.15 }] })),
+  },
 ];
 
+/** The base relics. Look relics up with `relicDef`: the full game's pack adds more. */
 export const RELICS: Record<string, RelicDef> = Object.fromEntries(RELIC_LIST.map((r) => [r.id, r]));
 
-/** Up to `n` different relics the player does not own yet (rares half as likely). */
-export function relicOptions(rng: Rng, owned: readonly string[], n: number): string[] {
-  const pool = RELIC_LIST.filter((r) => !owned.includes(r.id));
+export function allRelics(): RelicDef[] {
+  return [...RELIC_LIST, ...(pack().relics ?? [])];
+}
+
+export function relicDef(id: string): RelicDef | undefined {
+  return Object.hasOwn(RELICS, id) ? RELICS[id] : pack().relics?.find((r) => r.id === id);
+}
+
+/**
+ * Up to `n` different relics the player does not own yet (rares half as likely). `boss`: the
+ * act boss's choice, from the boss relics; other relics fill up when those run out.
+ */
+export function relicOptions(rng: Rng, owned: readonly string[], n: number, boss = false): string[] {
+  const free = allRelics().filter((r) => !owned.includes(r.id));
+  if (boss) {
+    const prize = free.filter((r) => r.rarity === 'boss');
+    const out: string[] = [];
+    while (out.length < n && prize.length) out.push(prize.splice(rng.int(0, prize.length - 1), 1)[0]!.id);
+    return out.length < n ? [...out, ...relicOptions(rng, [...owned, ...out], n - out.length)] : out;
+  }
+  const pool = free.filter((r) => r.rarity !== 'boss');
   const out: string[] = [];
   while (out.length < n && pool.length) {
     const weights = pool.map((r) => (r.rarity === 'rare' ? 1 : 2));
@@ -129,7 +189,7 @@ export function relicOptions(rng: Rng, owned: readonly string[], n: number): str
 export function applyRelics(d: GameData, relics: readonly string[]): GameData {
   let out = d;
   for (const id of relics) {
-    const r = Object.hasOwn(RELICS, id) ? RELICS[id] : undefined;
+    const r = relicDef(id);
     if (r?.data) out = r.data(out);
   }
   return out;

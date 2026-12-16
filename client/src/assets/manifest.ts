@@ -208,6 +208,8 @@ export const ICONS: Record<string, string> = Object.fromEntries(
     'node-shop': `${SKILL}/Items & Weapon/Money.png`,
     'node-rest': `${SKILL}/Job & Action/Cook.png`,
     'node-treasure': `${SKILL}/Items & Weapon/Ring.png`,
+    'node-event': `${SKILL}/Job & Action/Talk.png`,
+    'icon-curse': `${SKILL}/Spell/Downgrade.png`,
     'icon-relic': `${SKILL}/Items & Weapon/Amulet.png`,
   }).map(([k, v]) => [k, encodeURI(v)]),
 );

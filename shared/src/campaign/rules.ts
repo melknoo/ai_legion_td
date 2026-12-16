@@ -1,4 +1,6 @@
 import type { GameData } from '../sim/types.ts';
+import { applyCurses } from './curses.ts';
+import { pack } from './pack.ts';
 import { applyRelics } from './relics.ts';
 
 /** Campaign tuning. Numbers are first guesses; tools/campaign/sim.ts is the place to check them. */
@@ -11,11 +13,38 @@ export const DRAFT_OPTIONS = 3;
 /** Own builder fighters offered first, at most this many per draft; the rest come from other builders. */
 export const DRAFT_OWN_MAX = 2;
 /** Lumber prices in the shop, lumber for skipping a draft. */
-export const PRICES = { relic: 90, heal: 50, draft: 60 } as const;
+export const PRICES = { relic: 90, heal: 50, draft: 60, cleanse: 60 } as const;
 export const SKIP_LUMBER = 20;
 /** Share of the king's max HP healed at a rest and bought in the shop. */
 export const REST_HEAL = 0.3;
 export const SHOP_HEAL = 0.25;
+/** Healed when an act's boss falls, before the next act. */
+export const ACT_HEAL = 0.5;
+/** The most one wave's leaks may cost the king (share of max HP), see CampaignConfig.kingGuard. Boss waves have no guard. */
+export const KING_GUARD = 0.35;
+
+/** Run modifiers that relics, curses and talents add up to (ops.ts `runMods`). */
+export interface RunMods {
+  /** Fighters offered in a draft, on top of DRAFT_OPTIONS. */
+  draftOptions: number;
+  /** Share taken off shop prices. */
+  shopDiscount: number;
+  /** Added to the share a rest heals. */
+  restHeal: number;
+}
+export const NO_RUN_MODS: Readonly<RunMods> = { draftOptions: 0, shopDiscount: 0, restHeal: 0 };
+
+export interface Difficulty {
+  name: string;
+  /** Empty for the standard game. */
+  text: string;
+  hp: number;
+  damage: number;
+}
+export const DIFFICULTIES: readonly Difficulty[] = [
+  { name: 'Normal', text: '', hp: 1, damage: 1 },
+  { name: 'Hard', text: 'CREEPS +25% HP AND +15% DAMAGE', hp: 1.25, damage: 1.15 },
+];
 
 /** Base income per wave cleared (classic income comes from sends, which the campaign has none of). */
 export function incomeAt(wave: number): number {
@@ -37,10 +66,39 @@ export function kingMaxHp(d: GameData, hpLevel: number): number {
   return hp;
 }
 
-/** Game data for campaign nodes: no sends, no arena, no wave-based king buffs; relics applied. */
-export function campaignData(base: GameData, relics: readonly string[]): GameData {
+/** The pack's finale: the endless last wave as one wave of a fixed size. */
+function withFinale(d: GameData): GameData {
+  const f = pack().finale;
+  const wave = f && d.waves[f.wave - 1];
+  if (!f || !wave) return d;
+  const waves = d.waves.slice();
+  waves[f.wave - 1] = { creep: wave.creep, count: f.count, levelBonus: wave.levelBonus };
+  return { ...d, waves };
+}
+
+function withDifficulty(d: GameData, level: number): GameData {
+  const diff = DIFFICULTIES[level];
+  if (!diff || (diff.hp === 1 && diff.damage === 1)) return d;
+  const units = { ...d.units };
+  for (const { creep } of d.waves) {
+    const u = d.units[creep];
+    if (!u) continue;
+    units[creep] = {
+      ...u,
+      hp: Math.round(u.hp * diff.hp),
+      attack: { ...u.attack, damage: [Math.round(u.attack.damage[0] * diff.damage), Math.round(u.attack.damage[1] * diff.damage)] },
+    };
+  }
+  return { ...d, units };
+}
+
+/**
+ * Game data for campaign nodes: no sends, no arena, no wave-based king buffs; then the
+ * difficulty, the relics and the curses.
+ */
+export function campaignData(base: GameData, relics: readonly string[], curses: readonly string[] = [], difficulty = 0): GameData {
   const d: GameData = {
-    ...base,
+    ...withFinale(base),
     mercs: {},
     rules: {
       ...base.rules,
@@ -49,5 +107,5 @@ export function campaignData(base: GameData, relics: readonly string[]): GameDat
       king: { ...base.rules.king, buffEvery: Number.MAX_SAFE_INTEGER, grants: [] },
     },
   };
-  return applyRelics(d, relics);
+  return applyCurses(applyRelics(withDifficulty(d, difficulty), relics), curses);
 }

@@ -30,7 +30,7 @@ export function starterOptions(d: GameData, builder: string): string[] {
  * Draft offer: own-builder fighters the roster still lacks come first (up to DRAFT_OWN_MAX),
  * the other slots go to base fighters of other builders (no morph eggs). All within the tier window.
  */
-export function draftOptions(d: GameData, builder: string, roster: readonly string[], tiers: [number, number], rng: Rng): string[] {
+export function draftOptions(d: GameData, builder: string, roster: readonly string[], tiers: [number, number], rng: Rng, count = DRAFT_OPTIONS): string[] {
   const inWindow = (id: string) => {
     const t = fighterTier(d, id);
     return t >= tiers[0] && t <= tiers[1] && !roster.includes(id);
@@ -45,8 +45,8 @@ export function draftOptions(d: GameData, builder: string, roster: readonly stri
     const i = rng.int(0, pool.length - 1);
     out.push(pool.splice(i, 1)[0]!);
   };
-  while (out.length < DRAFT_OWN_MAX && own.length) take(own);
-  while (out.length < DRAFT_OPTIONS && foreign.length) take(foreign);
-  while (out.length < DRAFT_OPTIONS && own.length) take(own);
+  while (out.length < Math.min(DRAFT_OWN_MAX, count) && own.length) take(own);
+  while (out.length < count && foreign.length) take(foreign);
+  while (out.length < count && own.length) take(own);
   return out;
 }
