@@ -31,6 +31,7 @@ import {
   reachable,
   rest,
   shopBuy,
+  TUNING,
   usePack,
   type CampaignPack,
   type Command,
@@ -43,6 +44,12 @@ const PLAIN_BOT = process.argv.includes('--bot');
 const HARD = process.argv.includes('--hard');
 const [which = 'all', count = '5'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 
+// Experiments: --boss-hp=0.8 --income=1.2 --income-act=0.5 --finale=40 override the tuning for this call.
+const knob = (name: string) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1]);
+if (knob('boss-hp') > 0) TUNING.bossHp = knob('boss-hp');
+if (knob('income') > 0) TUNING.income = knob('income');
+if (knob('income-act') >= 0) TUNING.incomeAct = knob('income-act');
+
 const fullEntry = new URL('../../full/index.ts', import.meta.url);
 const actsArg = Number(process.argv.find((a) => a.startsWith('--acts='))?.slice(7));
 if (!process.argv.includes('--demo') && fs.existsSync(fullEntry)) {
@@ -50,6 +57,7 @@ if (!process.argv.includes('--demo') && fs.existsSync(fullEntry)) {
 } else if (actsArg > 1) {
   usePack({ id: 'full', acts: actsArg, finale: { wave: 31, count: 12 } });
 }
+if (knob('finale') > 0 && pack().finale) usePack({ ...pack(), finale: { ...pack().finale!, count: knob('finale') } });
 const builders = which === 'all' ? campaignBuilders(D) : [which];
 
 const hpShare = (run: RunState) => run.army.king.hp / kingMax(run, D);

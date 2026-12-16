@@ -52,12 +52,34 @@ export interface Difficulty {
 }
 export const DIFFICULTIES: readonly Difficulty[] = [
   { name: 'Normal', text: '', hp: 1, damage: 1 },
-  { name: 'Hard', text: 'CREEPS +25% HP AND +15% DAMAGE', hp: 1.25, damage: 1.15 },
+  // +25 % HP and +15 % damage left the headless runs 3 of 95 wins: a wall, not a harder game.
+  { name: 'Hard', text: 'CREEPS +15% HP AND +10% DAMAGE', hp: 1.15, damage: 1.1 },
 ];
+
+/**
+ * Balance values found with the headless runs (tools/campaign/sim.ts, which can override them for
+ * an experiment: --boss-hp=, --income=, --income-act=). Numbers of 16.12.2026, 95 runs each, in
+ * docs/campaign.md.
+ */
+export const TUNING = {
+  /**
+   * HP of the act bosses relative to the classic game. Campaign armies are smaller (no income from
+   * sends), and a boss wave has no king's guard: at full HP most runs ended at the first boss.
+   */
+  bossHp: 0.7,
+  /** Factor on the base income per wave. On its own it changed little. */
+  income: 1,
+  /**
+   * More income in later acts: act n multiplies it by 1 + (n - 1) * this. Classic armies grow on
+   * the income of their sends; without it the campaign fell behind the waves from about wave 17.
+   */
+  incomeAct: 1,
+};
 
 /** Base income per wave cleared (classic income comes from sends, which the campaign has none of). */
 export function incomeAt(wave: number): number {
-  return 4 + 2 * wave;
+  const act = Math.floor((wave - 1) / ACT_WAVES);
+  return Math.round((4 + 2 * wave) * TUNING.income * (1 + act * TUNING.incomeAct));
 }
 
 /** Stable 32-bit seed from a run seed and labels (FNV-1a). */
@@ -83,6 +105,17 @@ function withFinale(d: GameData): GameData {
   const waves = d.waves.slice();
   waves[f.wave - 1] = { creep: wave.creep, count: f.count, levelBonus: wave.levelBonus };
   return { ...d, waves };
+}
+
+/** Act bosses at the campaign's strength. */
+function withBosses(d: GameData): GameData {
+  if (TUNING.bossHp === 1) return d;
+  const units = { ...d.units };
+  for (const { creep } of d.waves) {
+    const u = d.units[creep];
+    if (u?.boss) units[creep] = { ...u, hp: Math.round(u.hp * TUNING.bossHp) };
+  }
+  return { ...d, units };
 }
 
 function withDifficulty(d: GameData, level: number): GameData {
@@ -113,7 +146,7 @@ export function campaignData(
   talents?: Readonly<Record<string, number>>,
 ): GameData {
   const d: GameData = {
-    ...withFinale(base),
+    ...withBosses(withFinale(base)),
     mercs: {},
     rules: {
       ...base.rules,

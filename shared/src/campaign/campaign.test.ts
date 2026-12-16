@@ -13,7 +13,7 @@ import { DEMO_PACK, usePack, type CampaignPack } from './pack.ts';
 import { RELICS, allRelics, applyRelics, relicDef, relicOptions, type RelicDef } from './relics.ts';
 import { STORY_TEXT, actStory, allStory, endingStory, storyFor } from './story.ts';
 import { CARD_TEXT, CHOICE_TEXT, SCENE_TEXT, wrapLines } from './text.ts';
-import { ACT_HEAL, DRAFT_OPTIONS, KING_GUARD, PRICES, ROSTER_CAP, SKIP_LUMBER, campaignData, kingMaxHp } from './rules.ts';
+import { ACT_HEAL, DIFFICULTIES, DRAFT_OPTIONS, KING_GUARD, PRICES, ROSTER_CAP, SKIP_LUMBER, campaignData, kingMaxHp } from './rules.ts';
 import {
   RUN_VERSION,
   chooseEvent,
@@ -347,7 +347,7 @@ describe('acts', () => {
   it('makes the creeps tougher on hard', () => {
     const creep = D.waves[0]!.creep;
     const hard = runDataOf(newRun(D, 1, 'grove', { difficulty: 1 }));
-    expect(hard.units[creep]!.hp).toBe(Math.round(D.units[creep]!.hp * 1.25));
+    expect(hard.units[creep]!.hp).toBe(Math.round(D.units[creep]!.hp * DIFFICULTIES[1]!.hp));
     expect(newRun(D, 1, 'grove', { difficulty: 9 }).difficulty).toBe(0);
   });
 });
