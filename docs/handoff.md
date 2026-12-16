@@ -1,6 +1,6 @@
 # Übergabe: Stand und Weiterarbeit
 
-Stand 04.12.2026. Damit man auf einem anderen Rechner (oder in einer neuen Claude-Session) direkt weitermachen kann. Claudes Gedächtnis liegt nur lokal auf dem alten PC, deshalb steht hier alles Nötige.
+Stand 16.12.2026. Damit man auf einem anderen Rechner (oder in einer neuen Claude-Session) direkt weitermachen kann. Claudes Gedächtnis liegt nur lokal auf dem alten PC, deshalb steht hier alles Nötige.
 
 ## Wo was steht
 
@@ -9,7 +9,8 @@ Stand 04.12.2026. Damit man auf einem anderen Rechner (oder in einer neuen Claud
 | `CLAUDE.md` | Architektur, Regeln, Gotchas: zuerst lesen |
 | `README.md` | Befehle, Steuerung, Desktop-App, Hosting kurz |
 | `docs/mechanics.md` | Spielregeln |
-| `docs/campaign.md` | Kampagnen-Design, Stand, Sim-Befunde, offene Entscheidungen |
+| `docs/campaign.md` | Kampagnen-Design, Stand (oben), Sim-Befunde, offene Entscheidungen |
+| `docs/release.md` | Was für den Verkauf da ist, Build Demo/Voll, Checkliste Owner |
 | `docs/roadmap.md` | Langfristig: Standalone → Kampagne → Mobile → Steam |
 | `docs/hosting.md` | Laptop + Cloudflare Tunnel, Deploy, Monitoring |
 | `docs/shorts.md`, `docs/shorts-upload.md` | YouTube-Shorts-Pipeline |
@@ -29,6 +30,7 @@ npm run dev:server     # nur für Online-Spiele
 
 - `reference/` (Rohdaten der Map) ist nicht im Git: von Hand vom alten PC kopieren. Ohne läuft das Spiel, nur der Fighter-Export (`tools/map-extract`) geht nicht.
 - `media/` (Shorts-Clips) ist ebenfalls gitignored, bei Bedarf kopieren.
+- `full/` (Inhalt der Vollversion: Akte 2–3, Finale, Talente …) ist ein eigenes, privates Git-Repo im Hauptordner und gitignored. Ohne den Ordner baut alles als Demo. Stand 16.12.: nur lokal committet, noch kein Remote (siehe `docs/release.md`).
 - Desktop-App: `npm --prefix desktop install` (eigenes Paket).
 - Deploy: `npm run deploy` braucht den SSH-Alias `legion-home` (Tailscale + Key, siehe `docs/hosting.md`). Ohne den auf dem Laptop selbst: `bash ~/legion-pixel/scripts/deploy-on-server.sh` (deployt `main` von GitHub).
 
@@ -56,12 +58,20 @@ npm run dev:server     # nur für Online-Spiele
    - Summons: neuer Effekttyp, 7 Kämpfer rufen echte Helfer.
    - Zweite Upgrade-Stufe, Pilot Clockwork (`shared/src/data/ascended.ts`).
 
+8. **Kampagne komplett + release-reif** (15./16.12., Branch `campaign-full`, ein Commit pro Block):
+   - Speicherstände: 3 Profil-Slots, Desktop als Dateien, Migration des alten Autosaves.
+   - Run über 3 Akte + Finale, Events, Flüche, Boss-Relikte, HARD, King's Guard (Leak-Deckel 35 % je Welle).
+   - Demo/Voll-Trennung über `CampaignPack`; Vollinhalt privat in `full/`.
+   - Story-Szenen, Hub im Dorf, Renown, Talente, Builder-Freischaltung, Rekorde, Achievements.
+   - Musik, Tempo x1–x3, Controller, Credits, QUIT in der Desktop-App.
+   - Balance per Headless-Sim (Zahlen in `docs/campaign.md`).
+
 ## Nächste Schritte
 
-1. **Deployen** (`main`) und 2–3 Kampagnen-Runs selbst spielen: Spielgefühl ist die offene Grundlage für alle Balance-Entscheidungen.
-2. **Leak-Puffer für den König:** Bricht die Linie, leaken 20+ Creeps und der König stirbt in derselben Welle; Run-HP wirken kaum als Puffer (Befunde in `docs/campaign.md`). Idee: Schaden pro Welle deckeln oder Leaks gestaffelt.
-3. Wellen 5–6 (Gale Hawk) sind die häufigste Todesstelle; Builder-Spreizung (einige 5/5, andere 0/5) prüfen, teils Bot-Schwäche.
-4. Kampagne weiter nach Meilensteinen in `docs/campaign.md`: **M2** (3 Profil-Slots, Renown, Builder-Freischaltung, Hub), **M3** (Akte 2–3, Events, Flüche, Talente, Story), **M4** (Balance, Polish, Mobile-Check). Offene Entscheidungen dort in Abschnitt 12.
+1. `campaign-full` prüfen, nach `main` mergen, deployen. Privates Remote für `full/` anlegen.
+2. Selbst spielen: 2–3 Runs, auch Akt 2–3 (`FULL=1 npm run dev` oder `npm run desktop`). Spielgefühl ist weiter die Grundlage für die Balance: schwache Builder (Feral, Order, Spectral, Grove, Tinker, Sylvan, Tidal gewinnen mit dem Bot keinen Run), Boss-Härte, Welle 17–18.
+3. Checkliste in `docs/release.md` (Preis, Steuer, Store-Seite, Steamworks).
+4. Controller an echter Hardware / Steam Deck testen.
 5. Die Neuerungen aus Punkt 7 anspielen: Summons und Clockwork-Stufe 2 (Balance-Gefühl), dann Stufe 2 für weitere Builder ausrollen. Den Arena-Zähler bei Welle 10 im echten Spiel ansehen (Bots sterben vorher, deshalb nicht im Browser geprüft).
 6. Shorts: der letzte geplante Clip lief am 15.11.; nächster Satz und Auswertung offen (`docs/shorts.md`, `docs/marketing.md`).
 7. Später/offen: Mana (vorerst nicht, siehe `note.md`), Musik, externe VFX-Packs (Owner-OK nötig), `npm audit`, Play Store (TWA), Steam (`docs/roadmap.md`).
@@ -70,6 +80,7 @@ npm run dev:server     # nur für Online-Spiele
 
 - Owner schreibt Deutsch; Hard Rules in `CLAUDE.md` beachten (keine Blizzard-Inhalte, `reference/` nie committen, Downloads und neue npm-Pakete nur nach Rückfrage).
 - Klassik-Modi dürfen sich nicht ändern: `shared/src/sim/golden.test.ts` muss grün bleiben.
+- Inhalte aus `full/` nie ins öffentliche Repo kopieren (auch nicht in Tests, Doku-Beispiele oder Commit-Texte). Neue Kampagnen-Inhalte gegen `contentProblems()` prüfen: es fängt zu lange Texte und kaputte Abläufe.
 - Bash-Heredocs mit Backticks oder `${}` gehen unter Windows/Git-Bash leicht kaputt: Patch-Skripte in eine Datei schreiben und ausführen.
 - Browser-Tests: Chrome-Fenster im Hintergrund drosselt das Rendering, `?timeout&fast` nutzen.
 - Shorts hochladen nur für Einträge, die der Owner in `tools/shorts/schedule.json` committet hat (= Freigabe).

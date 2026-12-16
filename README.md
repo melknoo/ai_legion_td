@@ -28,14 +28,22 @@ npm run typecheck
 - Open `http://localhost:5173`: the title menu offers a solo game (1v1 to 4v4 with bots), creating an online game (with a name, public or private), joining one from the list of open public games or by room code (or pasted invite link), and setting your name.
 - Online rooms: the host picks the mode (All Pick, All Random, Single Draft, All Prophet, Prophet Shuffle: everyone is a Prophet and rolls new fighters after every wave), adds bots, switches the room between public (listed for everyone) and private (code/link only) and starts; others pick team and builder and get ready. Friends on your network use your LAN IP instead of localhost. A dropped player (reload, lost network) can rejoin a running game within 60 s: the tab keeps the reconnection token (`client/src/net/rejoin.ts`) and a bot plays the seat meanwhile.
 - Deep links: `?room=CODE` joins, `?online` creates a private room, `?builder=grove&size=2&mode=ar` (`ap`, `ar`, `sd`, `apr`) starts a solo game directly.
-- Dev options: `?fast` (short build phases), `?timeout` (setTimeout game loop for throttled/background windows), `?showcase` (bots only, 9:16 canvas and clip recording for Shorts, parameters in `docs/shorts.md`), `?auto` (a bot plays your seat in a normal solo game with HUD; `seed`/`wave` as in showcase, for screenshots and promo clips; also in campaign battles), `?campaign` (opens the campaign; `&builder=x&seed=n` starts a run at once).
+- Dev options: `?fast` (short build phases), `?timeout` (setTimeout game loop for throttled/background windows), `?showcase` (bots only, 9:16 canvas and clip recording for Shorts, parameters in `docs/shorts.md`), `?auto` (a bot plays your seat in a normal solo game with HUD; `seed`/`wave` as in showcase, for screenshots and promo clips; also in campaign battles), `?campaign` (opens the campaign; `&builder=x&seed=n` starts a run at once, `&act=2` in that act with gold and the builder's roster, `&hard` on hard; in dev `&acts=3` plays three acts and a finale with the demo's content).
 - Server smoke test: `cd server && npx tsx scripts/smoke.ts` (with the server running).
 
-## The Last Watch
+## Campaign
 
-Choose **Campaign → Start the Last Watch** for a six-wave story chapter. Place Pip with your 25 gold, then press GO when ready. Each wave pays a fixed reward. After wave three, save the forge or the watchpost. From wave four, select a fighter and then an empty tile to reposition for free. Before facing Bellbreaker, select Pip to promote him.
+**Campaign** opens three save slots; each keeps its own progress and one run in progress, saved after every step. A slot starts with the prologue, *The Last Watch*; clearing it opens the hub at the village: start a run (*The Long Road*), replay the prologue, TALENTS and RECORDS.
 
-The game saves between waves and at the rescue. Leaving a fight restarts that wave. Losing the gate costs a barricade, and losing the third ends the chapter. Victory unlocks **Free Run** with builder selection and the original branching map. See [the campaign notes](docs/campaign.md).
+- A run: pick a builder, walk an act's branching map (battles of two waves, elites with a twist, shops, rests, treasure, events), draft a fighter after every fight, collect relics, and beat the act's boss. The king's HP carry through the run; a wave's leaks cost him at most 35 % (the king's guard then clears the rest), boss waves have no guard.
+- This repo is the **demo**: the prologue and act 1. The **full game** adds acts 2–3, the Rift, more relics, events and curses, talents and builder unlocks for renown (earned by every finished run), and a second difficulty. Its content lives outside this repo in a private `full/` folder (gitignored): the desktop build and `FULL=1 npm run dev` pick it up when it is there; the public web build fails if it would contain it. See [the campaign notes](docs/campaign.md) and [the release notes](docs/release.md).
+- Balance check: `npx tsx tools/campaign/sim.ts all 5` plays headless runs with the bot (`--demo` act 1 only, `--hard`, `--trace`; `--boss-hp=`, `--income=`, `--income-act=`, `--finale=` try other tuning).
+
+### The Last Watch
+
+Choose **Campaign → a slot → Start the Last Watch** for a six-wave story chapter. Place Pip with your 25 gold, then press GO when ready. Each wave pays a fixed reward. After wave three, save the forge or the watchpost. From wave four, select a fighter and then an empty tile to reposition for free. Before facing Bellbreaker, select Pip to promote him.
+
+The game saves between waves and at the rescue. Leaving a fight restarts that wave. Losing the gate costs a barricade, and losing the third ends the chapter. Victory opens the hub and *The Long Road*.
 
 ## Controls
 
@@ -57,9 +65,15 @@ The HUD also supports mouse controls.
 - Every game opens with a short intro card (builder, team, goal in two lines); your own fighters, lane frame and names are gold, everyone else wears their team colour (WEST blue, EAST red)
 - The battlefield is one map with every area stacked top to bottom: your lane, ally lanes, your king, the arena battle, the foe king, foe lanes (`client/src/render/fieldMap.ts`). The view shows one whole lane at a time: mouse wheel, `↑`/`↓` or `TAB`/`Shift+TAB` step to the next area, the minimap (bottom right of the HUD, one bar per area) jumps there on click (drag to scroll; it settles on the nearest area). No edge scrolling
 - Creeps and sends are drawn at 0.75 of their size, so the fighters stand out
+- `M` (solo and campaign): game speed x1/x2/x3, also OPTIONS → GAME SPEED
+- Number pad `4 6 8 2`: a cursor over the build grid, `5` acts on its tile (place the armed fighter, select or move one); `Page Up`/`Page Down` step through the command card, `,`/`.` change its tab
 - `R` restart after game over
 - Gold, lumber, income and food sit in the top bar; the HUD below the field holds the command card, the info panel and the minimap
 - Menus/HUD are laid out at 480x270 and drawn 2x on a 960x540 canvas, the field at 2x
+
+Controller (`client/src/ui/gamepad.ts`; buttons become the keys above, so every screen works):
+- menus: d-pad or left stick moves, `A` confirms, `B` goes back, `X` skips or leaves (campaign rewards, shop), `Y` deletes a save slot
+- battle: d-pad or left stick moves the grid cursor, `A` acts on its tile, `LB`/`RB` step through the command card (arming that fighter), `LT`/`RT` change its tab, `X` upgrade, `Y` sell, `B` cancel, `Start` pause, `Back` ready / start the wave, right stick scrolls the map, `R3` jumps home
 
 Phones and tablets (landscape; `client/src/ui/touch.ts`):
 - tap a button to press it, hold it (~0.35 s) for its tooltip
@@ -78,7 +92,8 @@ npm run desktop                # builds the client (vite --mode desktop) into de
 npm run desktop:dist           # NSIS installer + portable .exe in desktop/release (build on Windows)
 ```
 
-- The page is served from `app://legion/` (`desktop/src/main.cjs`); settings and name live in the app's localStorage under `%APPDATA%/Legion Pixel`, the window size in `window.json` there.
+- The page is served from `app://legion/` (`desktop/src/main.cjs`); settings and name live in the app's localStorage under `%APPDATA%/Legion Pixel`, the window size in `window.json` there, the campaign's save slots in `saves/slot-N.json` (written beside the file and swapped in, the previous one stays as `.bak`).
+- With the private `full/` folder present the desktop build is the full game; `DEMO=1 npm run desktop:dist` (Git Bash) builds the demo anyway.
 - Game server: OPTIONS → SERVER in the title menu (address or LAN IP such as `192.168.1.5:2567`, empty = official), or `--server=URL` on the command line, which wins.
 - F11 or Alt+Enter toggles fullscreen (also OPTIONS → FULLSCREEN); no menu bar, so Ctrl+R/Ctrl+W do nothing. F12 opens the developer tools when run from source.
 - The build is not code-signed: Windows SmartScreen warns on the first start ("More info" → "Run anyway").
@@ -112,4 +127,4 @@ Updates: `git pull` and the same `up -d --build` (running games end, rooms live 
 
 ## Credits
 
-Graphics and sound effects: [Ninja Adventure Asset Pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack) by Pixel-boy & AAA (CC0). The sounds in `client/public/assets/ninja/Audio` are picks from the pack's `Audio/Sounds` and `Jingles`, converted to mono mp3 (`ffmpeg -i in.wav -ac 1 -ar 32000 -b:a 56k out.mp3`).
+Graphics, sound effects and music: [Ninja Adventure Asset Pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack) by Pixel-boy & AAA (CC0). The music in `client/public/assets/ninja/Audio/Music` is eleven tracks from the pack's `Audio/Musics`, unchanged (Ogg Vorbis, loaded on first use). The sounds in `client/public/assets/ninja/Audio` are picks from the pack's `Audio/Sounds` and `Jingles`, converted to mono mp3 (`ffmpeg -i in.wav -ac 1 -ar 32000 -b:a 56k out.mp3`).

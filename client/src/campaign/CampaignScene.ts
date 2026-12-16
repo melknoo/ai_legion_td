@@ -1159,8 +1159,8 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       '',
       won ? (demo ? 'THE ROAD GOES ON IN THE FULL GAME.' : 'THE LONG ROAD ENDS HERE. WELL DONE!') : 'EVERY RUN TEACHES SOMETHING.',
     ];
-    this.window(80, 72, 320, lines.length * 11 + 22);
-    this.text(96, 83, lines.join('\n'));
+    this.window(80, 68, 320, lines.length * 11 + 28);
+    this.text(96, 79, lines.join('\n'));
     // The demo ends where the road goes on: one more button leads to the full game.
     const more = demo && won;
     if (more) this.button(VIEW_W / 2 - 170, 240, 120, 'THE FULL GAME', () => openLink(STORE_URL)).setActive(true);

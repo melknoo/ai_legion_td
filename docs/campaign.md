@@ -1,10 +1,70 @@
 # CAMPAIGN – Roguelike-Kampagne (Phase 2)
 
-Design-Dokument für den neuen Modus. Kurzfassung in [roadmap.md](roadmap.md), Spielregeln in [mechanics.md](mechanics.md).
+Design-Dokument für den neuen Modus. Kurzfassung in [roadmap.md](roadmap.md), Spielregeln in [mechanics.md](mechanics.md), Veröffentlichung in [release.md](release.md).
+
+## Stand 16.12.2026: Kampagne komplett (M2–M4)
+
+Die Kampagne ist von Slot-Wahl bis Abspann gebaut. Ab hier gilt dieser Abschnitt; die älteren Abschnitte darunter sind Entwurf und Verlauf und weichen in Details ab.
+
+**Ablauf:** CAMPAIGN → Slot (3 Stück) → Prolog *The Last Watch* (einmal) → Hub im Dorf → Run *The Long Road*: Akt 1 → 2 → 3 → Finale → Abrechnung (Renown) → Hub.
+
+| Teil | Wellen | Boss | Region |
+|---|---|---|---|
+| Akt 1 | 1–9 | Warlord Ignis (10) | The Borderlands |
+| Akt 2 | 11–19 | Shell Dragon (20) | The Drowned Coast |
+| Akt 3 | 21–29 | Mountain Titan (30) | The Ashen Peaks |
+| Finale | 31 | 28 Abyss Lords, eine feste Welle | The Rift |
+
+**Demo und Vollversion** (Entscheidung 15.12.): Dieses öffentliche Repo ist die Demo (Prolog + Akt 1 + Multiplayer). Die Vollversion ist ein Inhaltspaket (`CampaignPack`, `shared/src/campaign/pack.ts`) in `full/`: gitignored, eigenes privates Git-Repo. Die Engine ist öffentlich, privat sind Inhalte und ihre Werte.
+
+| | Demo (hier) | Vollversion (`full/`) |
+|---|---|---|
+| Akte | 1 | 3 + Finale |
+| Relikte | 10 | + 16, davon 6 Boss-Relikte |
+| Events | 4 | + 6 |
+| Flüche | 2 | + 2 |
+| Story | Akt 1, Enden | Akt 2–3, Finale, Sieg |
+| Renown | wird gezählt | Talente (15) und Builder (3 Starter, 16 für 40–120) |
+| Achievements | 9 | + 12 |
+
+Einbindung: Vite-Alias `@legion/full` zeigt auf `full/index.ts`, wenn der Ordner da ist **und** der Build `--mode desktop` oder `FULL=1` ist; sonst auf einen Stub. Ein Demo-Build bricht ab, wenn er die Marke des Pakets enthält (`demoGuard` in `client/vite.config.ts`; geprüft am 16.12.: Vollbuild enthält sie, Demobuild nicht, ein absichtlich undichter Build scheitert). Docker-Image und Upload (`deploy-home.sh`) lassen `full/` aus.
+
+**Neu gegenüber Akt 1 (M1):**
+- **Aktwechsel:** Boss besiegt → Boss-Relikt 1 aus 3, Draft ein Tier höher, König +50 % HP, Szene, neue Karte. Das Finale hat davor nur Rast oder Shop.
+- **King's Guard:** Die Leaks einer Welle kosten den König höchstens 35 % seiner Max-HP; danach räumt die Wache alles ab, was ihn erreicht (kein Kopfgeld). Bosswellen und das Finale haben keine Wache. Das löst das alte „Alles oder nichts": Ohne Wache starb ein gesunder König in einer Welle (Test `king guard`). Sim-Hook `CampaignConfig.kingGuard`, klassische Spiele unberührt (Golden-Test).
+- **Events** (Knoten mit Sprechblase): 2–3 Wahlmöglichkeiten, Ergebnis als Text, einige mit Folgen (Draft, Relikt, Fluch, Elite-Kampf sofort). **Flüche** bleiben bis zum Run-Ende; ein Shop hebt den ältesten für Lumber auf.
+- **Relikte:** Seltenheit `boss` (nur von Aktbossen). Relikte können Run-Werte ändern (`RunMods`: Draft-Optionen, Shop-Rabatt, Rast-Heilung, Income, Akt-Heilung, Wache, Skip-Lumber).
+- **Schwierigkeit:** HARD (Creeps +15 % HP, +10 % Schaden, Renown ×1,5) öffnet mit dem ersten Sieg.
+- **Story:** Szenen bei Aktbeginn, vor dem Boss, nach dem Boss und am Ende, in der Dialogbox des Prologs; die Rettung im Prolog (Forge/Post) färbt einzelne Zeilen. Der König spricht nie selbst (er hat kein Portrait): Bram kommentiert ihn.
+- **Meta:** Renown = Wellen + 5 je Elite + 15 je Boss + 25 für den Sieg, auch bei Niederlage. Gebucht wird beim Speichern des beendeten Runs, nicht erst auf dem Ergebnisbild. Talente gelten für neue Runs (der Run merkt sich den Stand beim Start).
+- **Saves:** 3 Slots mit `{ version, name, created, playtime, meta, run? }`. Browser: localStorage `legion.campaign.slot.N`. Desktop: `%APPDATA%/Legion Pixel/saves/slot-N.json` (erst daneben geschrieben, dann getauscht; die vorige Fassung bleibt als `.bak`). Beschädigte Slots werden angezeigt, nie geöffnet oder überschrieben; löschen nur mit Rückfrage. Der alte Einzel-Autosave wandert in Slot 1. Run-Version 3 (v1 und v2 werden gelesen).
+
+**Wo was steht:** `shared/src/campaign/`: `pack.ts`, `run.ts` (Übergänge), `ops.ts` (Bausteine, auch für Events), `map.ts`, `relics.ts`, `curses.ts`, `events.ts`, `story.ts`, `talents.ts`, `meta.ts`, `achievements.ts`, `profile.ts`, `rules.ts` (Werte, `TUNING`), `checks.ts` (`contentProblems()`: prüft Texte, Ids und Abläufe eines Builds; läuft in den Tests hier und in `full/`). Client: `client/src/campaign/` (`CampaignScene.ts`, `hub.ts`, `save.ts`, `pack.ts`).
+
+**Balance (Headless, 95 Runs, Bot spielt):**
+
+| | Akt 1 | Akt 2 | Akt 3 | Finale = Sieg |
+|---|---|---|---|---|
+| vor dem Abgleich | 41 | 29 | 20 | 20 (21 %) |
+| Normal jetzt | 62 | 41 | 32 | 24 (25 %) |
+| Hard jetzt | 29 | 16 | 11 | 8 (8 %) |
+| Demo (nur Akt 1) | 64 (67 %) | – | – | – |
+
+- Gesetzt (`TUNING` in `rules.ts`, Finale im Paket): Aktbosse 70 % HP, Basis-Income × Aktnummer, Finale 28 Creeps (bei 20 gewannen 31 von 32 Ankommenden, bei 40 nur 7), Hard +15/+10 % (mit +25/+15 % nur 3 Siege).
+- Mehr Income allein brachte nichts (×1,25: 45 statt 41 in Akt 1). Stärkerer König ab Akt 2 (Rüstung/Tempo wie klassisch) ebenfalls nicht messbar: verworfen.
+- **Nicht erreicht:** Der Plan wollte 35–50 % Siege und jeden Builder mit mindestens 1 von 5. Stand: 25 %, und Feral, Grove, Order, Spectral, Sylvan, Tidal, Tinker gewinnen mit dem Bot keinen Run. Feral, Order, Spectral, Grove fallen schon bei Welle 7–8 (Fernkampf-Starter, bekanntes Bot-Problem), Tinker am ersten Boss. Hier fehlt weiter das Spielgefühl: erst spielen, dann an Zahlen drehen.
+- In Akt 2 enden Runs vor allem bei Welle 17–18 (Patchwork Golem, Muck Slinger), nicht am Boss.
+
+**Offen:**
+- Echte Durchläufe der Akte 2–3 von Hand (bisher: Headless komplett, im Browser Übergänge, Events, Shop, Hub, ein Autopilot-Knoten).
+- Schwache Builder (siehe oben), Boss-Härte nach Gefühl.
+- Builder in der Demo: alle offen (wie bisher). Vollversion: 3 Starter. So belassen?
+- Der König hat kein Portrait; ein eigenes Faceset wäre schöner als Brams Berichte.
+- Später: Koop, Daily-Seed, Prophet als Draft-Builder, Lokalisierung (Font ohne Umlaute).
 
 ## Kapitel I – The Last Watch
 
-Der normale Einstieg über CAMPAIGN führt zuerst ins Grenzdorf. Die Story ist ein eigenes Kapitel mit sechs einzeln gespeicherten Wellen. Ein Sieg schaltet FREE RUN mit der bisherigen Builderwahl und Aktkarte frei. Spielstände der bisherigen Kampagne bleiben spielbar. Die folgenden älteren Designabschnitte beschreiben den freien Modus und die längerfristige Planung.
+Der normale Einstieg über CAMPAIGN führt zuerst ins Grenzdorf. Die Story ist ein eigenes Kapitel mit sechs einzeln gespeicherten Wellen. Ein Sieg öffnet den Hub und den Run (*The Long Road*). Spielstände der bisherigen Kampagne bleiben spielbar.
 
 | Welle | Gegner | Lohn und Fortschritt |
 |---|---|---|
@@ -17,10 +77,10 @@ Der normale Einstieg über CAMPAIGN führt zuerst ins Grenzdorf. Die Story ist e
 
 - Start mit 25 Gold und einem Cogling. Jede Bauphase wartet auf GO und stoppt die Simulationszeit. Es gibt keine Kopfgelder, passives Einkommen, Arbeiter, Farmen, Königsupgrades oder Drafts.
 - Die Lebenspunkte des Torwächters bleiben zwischen den Wellen erhalten. Fällt das Tor, kostet das eine von drei Barrikaden. Die Welle beginnt mit der vorherigen Truppe, ihrem Gold und einem erholten Torwächter erneut. Die dritte Niederlage beendet den Durchlauf.
-- Die Regeln stehen in `shared/src/campaign/watch.ts` und `run.ts`. Die Tests in `watch.test.ts` spielen beide Wege durch. Dialoge und Dorf liegen in `client/src/campaign/CampaignScene.ts` und `village.ts`. Die Freischaltung wird lokal unter `legion.campaign.watch.cleared` gespeichert.
-- Der Direktstart mit `?campaign&builder=clockwork&seed=7` bleibt ein Testzugang zum freien Modus. Mit `?campaign` beginnt der reguläre Einstieg.
+- Die Regeln stehen in `shared/src/campaign/watch.ts` und `run.ts`. Die Tests in `watch.test.ts` spielen beide Wege durch. Dialoge und Dorf liegen in `client/src/campaign/CampaignScene.ts` und `village.ts`. Die Freischaltung steht im Profil des Slots (`meta.watch`, mit der gewählten Rettung).
+- Der Direktstart mit `?campaign&builder=clockwork&seed=7` bleibt ein Testzugang zum Run (`&act=2`, `&hard`). Mit `?campaign` beginnt der reguläre Einstieg.
 
-## Freier Modus – M0 und M1 (November 2026)
+## Verlauf: M0 und M1 (November 2026)
 
 Akt 1 ist von Start bis Boss spielbar (Menü CAMPAIGN oder `?campaign`). Technik siehe `CLAUDE.md` (Abschnitt Architecture, Campaign).
 
@@ -299,20 +359,19 @@ Die Kampagne lebt fast nur in neuen Dateien. Gemeinsame Berührungspunkte:
 |---|---|---|
 | **M0** | Sim-Hooks (PvE-Lane, Wellenauswahl, Snapshot, Affixe) + Golden-Test | Klassik-Seeds identisch; ein PvE-Knoten läuft headless |
 | **M1** | Vertical Slice: 1 Akt, Karte, Battle/Rest/Shop/Boss, Draft, 5 Relikte, König-HP über den Run | Akt 1 im Browser von Start bis Boss spielbar |
-| **M2** | 3 Profil-Slots, Autosave, Renown, Builder-Freischaltung, Hub | Run abbrechen und fortsetzen klappt; Builder-Freischaltung klappt |
-| **M3** | Inhalt: 3 Akte, Elites + Affixe, ~10 Events, ~25 Relikte, Flüche, Talentbaum, Story-Szenen | kompletter Run 45–60 min |
-| **M4** | Balance per Headless-Sim, Polish (SFX, Übergänge, Tooltips), Mobile-Check | Siegquoten im Zielkorridor, keine Console-Fehler |
+| **M2** ✔ 16.12. | 3 Profil-Slots, Autosave, Renown, Builder-Freischaltung, Hub | Run abbrechen und fortsetzen klappt; Builder-Freischaltung klappt |
+| **M3** ✔ 16.12. | Inhalt: 3 Akte, Elites + Affixe, 10 Events, 26 Relikte, Flüche, Talentbaum, Story-Szenen | kompletter Run 45–60 min (Dauer noch nicht von Hand gemessen) |
+| **M4** teils | Balance per Headless-Sim ✔, Musik ✔, Controller ✔; Mobile-Check und Spielgefühl offen | Siegquoten im Zielkorridor (25 % statt 35–50 %), keine Console-Fehler ✔ |
 | Später | Incremental-Schicht („Festung“, produziert Renown zwischen Runs), Ascension, Finale, Prophet-Draft-Builder, Daily-Seed-Run, Koop, Steam-Achievements | – |
 
 ## 12. Offene Entscheidungen
 
-- Welche 3 Starter-Builder (M2; bis dahin sind alle wählbar)
+- ~~Welche 3 Starter-Builder~~ → Clockwork, Wildfolk, Warclan (Vollversion; Demo alle)
 - ~~Roster-Cap / Ersetzen~~ → Cap 10, gebaute Einheiten bleiben
 - ~~Wellen pro Knoten~~ → Battle 2, Elite 2 + Affix
-- Volle Heilung beim Aktwechsel, oder nur über Rest? (erst mit Akt 2 relevant)
+- ~~Volle Heilung beim Aktwechsel~~ → +50 % nach dem Boss
 - ~~Income-Quelle ohne Sends~~ → steigendes Basis-Income, Werte per Sim/Spielgefühl justieren
-- Boss-Härte: 3 Leaks = König tot, ok so?
-- Renown-Raten und Freischaltkosten
-- endgültige Talentliste
-- Story: Namen des Königs und des Beraters, Akt-Regionen
+- Boss-Härte: Bosse haben 70 % HP und keine Wache; nach Gefühl prüfen
+- ~~Renown-Raten und Freischaltkosten~~, ~~Talentliste~~ → erste Fassung in `meta.ts` und `full/meta.ts`
+- ~~Story~~ → Berater Bram, Regionen siehe oben; der König bleibt namenlos
 - Incremental-Schicht: ja oder nein, Entscheidung nach M3

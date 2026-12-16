@@ -22,7 +22,7 @@ Langfristige Themen, nach und nach umzusetzen. Reihenfolge: Standalone → Kampa
 
 ## Phase 2 – Roguelike-Kampagne (neuer Modus)
 
-Details: [campaign.md](campaign.md) (eine Lane, PvE, 3 Akte, 3 Profil-Slots, Draft ab 1 Einheit).
+**Stand 16.12.2026:** umgesetzt (Prolog, 3 Akte + Finale, Slots, Meta, Story). Details und offene Balance in [campaign.md](campaign.md); Demo hier, Vollinhalt privat in `full/`.
 
 - **Run:** Karte aus Knoten (Welle, Elite, Boss, Shop, Event, Rast), Pfad wählbar. Jeder Kampfknoten nutzt die bestehende Sim (eine oder mehrere Wellen). Ein Seed pro Run.
 - **Im Run:** Fighter-Draft (1 aus 3 ins Roster – passt zu `PlayerState.fighters` aus der Prophet-Logik), Relikte/Segen (globale Modifier, z. B. +x % Schaden für ein Tier, billigere Mercs), Flüche, Events mit Entscheidungen.
@@ -43,10 +43,11 @@ Details: [campaign.md](campaign.md) (eine Lane, PvE, 3 Akte, 3 Profil-Slots, Dra
 ## Phase 4 – Steam
 
 - **Vorbereitung:** Steam Direct 100 $ pro App; Store-Seite früh als „Coming soon“ für Wishlists; Trailer aus der Shorts-/Showcase-Pipeline; Demo + ggf. Steam Next Fest.
-- **Integration:** `steamworks.js` (Achievements, Cloud-Saves, Overlay), Controller-Support, Steam Deck (1280×800, 16:10-Letterbox prüfen).
+- **Stand 16.12.2026:** vorbereitet ohne SDK: Dateisaves (für Auto-Cloud), Achievements intern mit Andockpunkt, Controller, Musik, Demo/Voll-Schalter. Checkliste in [release.md](release.md).
+- **Integration:** `steamworks.js` (Achievements, Overlay) in `desktop/`; Steam Deck (1280×800, 16:10-Letterbox prüfen, Controller an Hardware testen).
 - **Rechtliches/IP:** Name und Store-Texte prüfen (Legion TD 2 ist kommerziell; nicht als „Remake von …“ bewerben), alle Builder/Fighter mit eigenen Namen, Asset-Lizenzen auflisten (Ninja Adventure CC0 = kommerziell ok). Steuer-/Bankdaten, ggf. Gewerbe, Impressum.
 - **Server:** Heim-Laptop reicht für eine Beta; zum Release VPS oder mehrere Instanzen (Räume liegen aktuell im Speicher einer Instanz).
-- **Preis/Modell:** offen (günstig Premium? Kampagne als Kaufgrund, Multiplayer kostenlos?).
+- **Preis/Modell:** Demo gratis (Browser/itch: Prolog, Akt 1, Multiplayer), Vollversion Kauf (entschieden 15.12.); Preis offen.
 
 ## Backlog
 
