@@ -7,4 +7,5 @@ full/
 media/
 desktop/app/
 desktop/release/
+desktop/release-full/
 *.stackdump

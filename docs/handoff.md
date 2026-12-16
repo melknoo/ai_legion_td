@@ -69,7 +69,7 @@ npm run dev:server     # nur für Online-Spiele
 ## Nächste Schritte
 
 1. `campaign-full` prüfen, nach `main` mergen, deployen. Privates Remote für `full/` anlegen.
-2. Selbst spielen: 2–3 Runs, auch Akt 2–3 (`FULL=1 npm run dev` oder `npm run desktop`). Spielgefühl ist weiter die Grundlage für die Balance: schwache Builder (Feral, Order, Spectral, Grove, Tinker, Sylvan, Tidal gewinnen mit dem Bot keinen Run), Boss-Härte, Welle 17–18.
+2. Selbst spielen: 2–3 Runs, auch Akt 2–3 (`npm run dev:full` oder `npm run desktop:full`). Spielgefühl ist weiter die Grundlage für die Balance: schwache Builder (Feral, Order, Spectral, Grove, Tinker, Sylvan, Tidal gewinnen mit dem Bot keinen Run), Boss-Härte, Welle 17–18.
 3. Checkliste in `docs/release.md` (Preis, Steuer, Store-Seite, Steamworks).
 4. Controller an echter Hardware / Steam Deck testen.
 5. Die Neuerungen aus Punkt 7 anspielen: Summons und Clockwork-Stufe 2 (Balance-Gefühl), dann Stufe 2 für weitere Builder ausrollen. Den Arena-Zähler bei Welle 10 im echten Spiel ansehen (Bots sterben vorher, deshalb nicht im Browser geprüft).

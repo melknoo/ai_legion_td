@@ -62,23 +62,39 @@ const DEMO_ENTRY = fileURLToPath(new URL('./src/campaign/noFull.ts', import.meta
 /** What the full pack carries in its `mark`. Split here so this file never matches a search for it. */
 const FULL_MARK = ['LEGION', 'FULL', 'CONTENT'].join('-');
 
+/** Modes that carry the full campaign. Nothing else does: not an env variable, not the folder being there. */
+const FULL_MODES = new Set(['full', 'desktop-full']);
+const FULL_DIR = path.dirname(FULL_ENTRY);
+
 /**
- * Builds with the full campaign: the desktop app, or any build with FULL=1 (a dev server to play
- * it in the browser). DEMO=1 forces the demo, e.g. for a desktop demo. The public web build never
- * sets FULL, and its Docker image has no `full/` folder to begin with.
+ * The full campaign is only ever built on purpose: `--mode full` (a dev server to play it in the
+ * browser) or `--mode desktop-full` (the paid desktop app). Every other mode is the demo, also
+ * with `full/` on disk. A full build for the web (`vite build --mode full`) is refused: that
+ * bundle on a web server would be the paid game for free. ALLOW_FULL_WEB_BUILD=1 overrides, for a
+ * password-protected test site.
  */
-function wantsFull(mode: string): boolean {
-  if (process.env.DEMO === '1' || !fs.existsSync(FULL_ENTRY)) return false;
-  return mode === 'desktop' || process.env.FULL === '1';
+function wantsFull(mode: string, command: 'build' | 'serve'): boolean {
+  if (!FULL_MODES.has(mode)) return false;
+  if (!fs.existsSync(FULL_ENTRY)) throw new Error(`mode ${mode} needs the full game's content in full/ (private repo), which is not there`);
+  if (command === 'build' && mode === 'full' && process.env.ALLOW_FULL_WEB_BUILD !== '1') {
+    throw new Error('refusing to build the full game for the web: this bundle must never be served publicly (desktop: --mode desktop-full)');
+  }
+  return true;
 }
 
-/** Fails a demo build that contains full-game content after all (a stray import past the alias). */
+/**
+ * Fails a demo build that contains full-game content after all: any module from `full/` (a stray
+ * import past the alias), or the pack's mark anywhere in the output.
+ */
 function demoGuard(): Plugin {
+  const inFull = (id: string) => path.resolve(id.split('?')[0]!).startsWith(FULL_DIR + path.sep);
   return {
     name: 'demo-guard',
     apply: 'build',
     generateBundle(_options, bundle) {
       for (const [name, chunk] of Object.entries(bundle)) {
+        const stray = chunk.type === 'chunk' ? Object.keys(chunk.modules).find(inFull) : undefined;
+        if (stray) this.error(`demo build contains a module of the full game (${path.relative(FULL_DIR, stray)} in ${name})`);
         const text = chunk.type === 'chunk' ? chunk.code : typeof chunk.source === 'string' ? chunk.source : '';
         if (text.includes(FULL_MARK)) this.error(`demo build contains full-game content (${name})`);
       }
@@ -88,8 +104,8 @@ function demoGuard(): Plugin {
 
 const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
-export default defineConfig(({ mode }) => {
-  const full = wantsFull(mode);
+export default defineConfig(({ mode, command }) => {
+  const full = wantsFull(mode, command);
   return {
     // Shown on the title screen, so feedback can name the build.
     define: { __APP_VERSION__: JSON.stringify(pkg.version) },

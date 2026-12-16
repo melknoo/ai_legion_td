@@ -27,7 +27,7 @@ Die Kampagne ist von Slot-Wahl bis Abspann gebaut. Ab hier gilt dieser Abschnitt
 | Renown | wird gezählt | Talente (15) und Builder (3 Starter, 16 für 40–120) |
 | Achievements | 9 | + 12 |
 
-Einbindung: Vite-Alias `@legion/full` zeigt auf `full/index.ts`, wenn der Ordner da ist **und** der Build `--mode desktop` oder `FULL=1` ist; sonst auf einen Stub. Ein Demo-Build bricht ab, wenn er die Marke des Pakets enthält (`demoGuard` in `client/vite.config.ts`; geprüft am 16.12.: Vollbuild enthält sie, Demobuild nicht, ein absichtlich undichter Build scheitert). Docker-Image und Upload (`deploy-home.sh`) lassen `full/` aus.
+Einbindung: Vite-Alias `@legion/full` zeigt nur in den Modi `full` (Dev-Server) und `desktop-full` auf `full/index.ts`, sonst auf einen Stub. Die Vollversion entsteht nie von selbst; die Sperren gegen ein versehentliches Veröffentlichen stehen in [release.md](release.md).
 
 **Neu gegenüber Akt 1 (M1):**
 - **Aktwechsel:** Boss besiegt → Boss-Relikt 1 aus 3, Draft ein Tier höher, König +50 % HP, Szene, neue Karte. Das Finale hat davor nur Rast oder Shop.

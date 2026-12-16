@@ -36,7 +36,7 @@ npm run typecheck
 **Campaign** opens three save slots; each keeps its own progress and one run in progress, saved after every step. A slot starts with the prologue, *The Last Watch*; clearing it opens the hub at the village: start a run (*The Long Road*), replay the prologue, TALENTS and RECORDS.
 
 - A run: pick a builder, walk an act's branching map (battles of two waves, elites with a twist, shops, rests, treasure, events), draft a fighter after every fight, collect relics, and beat the act's boss. The king's HP carry through the run; a wave's leaks cost him at most 35 % (the king's guard then clears the rest), boss waves have no guard.
-- This repo is the **demo**: the prologue and act 1. The **full game** adds acts 2–3, the Rift, more relics, events and curses, talents and builder unlocks for renown (earned by every finished run), and a second difficulty. Its content lives outside this repo in a private `full/` folder (gitignored): the desktop build and `FULL=1 npm run dev` pick it up when it is there; the public web build fails if it would contain it. See [the campaign notes](docs/campaign.md) and [the release notes](docs/release.md).
+- This repo is the **demo**: the prologue and act 1. The **full game** adds acts 2–3, the Rift, more relics, events and curses, talents and builder unlocks for renown (earned by every finished run), and a second difficulty. Its content lives outside this repo in a private `full/` folder (gitignored): only `npm run dev:full` (dev server) and the `desktop:full` scripts build it; every other build is the demo, and the public web build and the server image fail if they would contain it. See [the campaign notes](docs/campaign.md) and [the release notes](docs/release.md).
 - Balance check: `npx tsx tools/campaign/sim.ts all 5` plays headless runs with the bot (`--demo` act 1 only, `--hard`, `--trace`; `--boss-hp=`, `--income=`, `--income-act=`, `--finale=` try other tuning).
 
 ### The Last Watch
@@ -90,10 +90,12 @@ Phones and tablets (landscape; `client/src/ui/touch.ts`):
 npm --prefix desktop install   # once; downloads the Electron binary (~100 MB)
 npm run desktop                # builds the client (vite --mode desktop) into desktop/app and starts the app
 npm run desktop:dist           # NSIS installer + portable .exe in desktop/release (build on Windows)
+npm run desktop:full           # the full game (needs the private full/ folder)
+npm run desktop:dist:full      # its installer + portable .exe, in desktop/release-full as LegionPixel-Full-*
 ```
 
 - The page is served from `app://legion/` (`desktop/src/main.cjs`); settings and name live in the app's localStorage under `%APPDATA%/Legion Pixel`, the window size in `window.json` there, the campaign's save slots in `saves/slot-N.json` (written beside the file and swapped in, the previous one stays as `.bak`).
-- With the private `full/` folder present the desktop build is the full game; `DEMO=1 npm run desktop:dist` (Git Bash) builds the demo anyway.
+- `desktop` and `desktop:dist` are always the free demo, also with `full/` on disk; the full game has its own scripts, folder and file names. Each script checks that `desktop/app` is the edition it is about to start or package (`desktop/scripts/check-edition.cjs`). Only files from `desktop/release` go to the free itch.io channel.
 - Game server: OPTIONS → SERVER in the title menu (address or LAN IP such as `192.168.1.5:2567`, empty = official), or `--server=URL` on the command line, which wins.
 - F11 or Alt+Enter toggles fullscreen (also OPTIONS → FULLSCREEN); no menu bar, so Ctrl+R/Ctrl+W do nothing. F12 opens the developer tools when run from source.
 - The build is not code-signed: Windows SmartScreen warns on the first start ("More info" → "Run anyway").

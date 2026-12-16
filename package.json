@@ -11,10 +11,13 @@
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "dev": "npm run dev -w @legion/client",
+    "dev:full": "npm run dev -w @legion/client -- --mode full",
     "dev:server": "npm run dev -w @legion/server",
     "deploy": "node scripts/deploy.mjs",
     "desktop": "npm --prefix desktop start",
-    "desktop:dist": "npm --prefix desktop run dist"
+    "desktop:full": "npm --prefix desktop run start:full",
+    "desktop:dist": "npm --prefix desktop run dist",
+    "desktop:dist:full": "npm --prefix desktop run dist:full"
   },
   "devDependencies": {
     "typescript": "7.0.2",

@@ -18,15 +18,36 @@ Stand 16.12.2026. Was für einen Verkauf (itch.io, Steam) da ist, was fehlt und 
 ## Bauen
 
 ```sh
-npm run dev                         # Demo im Browser
-FULL=1 npm run dev                  # Vollversion im Browser (braucht full/)
-npm run desktop                     # Desktop-App: Vollversion, wenn full/ da ist
-DEMO=1 npm run desktop:dist         # Desktop-Demo (Git Bash)
-npm run desktop:dist                # Installer + portable .exe der Vollversion
-npx vitest run --root full          # Tests des Inhaltspakets
+npm run dev                  # Demo im Browser
+npm run dev:full             # Vollversion im Browser, nur Dev-Server (braucht full/)
+npm run desktop              # Desktop-Demo starten
+npm run desktop:dist         # Demo: Installer + portable .exe in desktop/release
+npm run desktop:full         # Desktop-Vollversion starten
+npm run desktop:dist:full    # Vollversion: desktop/release-full, Dateien LegionPixel-Full-*
+npx vitest run --root full   # Tests des Inhaltspakets
 ```
 
-`full/` ist ein eigenes Git-Repo im Hauptordner (gitignored, nicht im Docker-Image, nicht im Upload von `deploy-home.sh`). Bisher nur lokal committet: **es gibt noch kein Remote und damit kein Backup.**
+`full/` ist ein eigenes Git-Repo im Hauptordner (gitignored). Bisher nur lokal committet: **es gibt noch kein Remote und damit kein Backup.**
+
+## Schutz: die Vollversion darf nie gratis online landen
+
+Grundsatz: Die Vollversion wird nur gebaut, wenn man sie beim Namen nennt (`…:full`). Kein Standard-Build, keine Umgebungsvariable und kein herumliegender Ordner macht aus einem Build die Vollversion. Dahinter mehrere Sperren, jede am 16.12. einzeln geprüft:
+
+| Weg, auf dem es schiefgehen könnte | Sperre |
+|---|---|
+| Web-Build mit Vollinhalt (`vite build --mode full`) | wird verweigert (`client/vite.config.ts`). Geprüft: bricht ab. |
+| Demo-Build zieht doch Vollinhalt | `demoGuard`: bricht ab bei einem Modul aus `full/` oder der Marke des Pakets. Geprüft mit absichtlichem Import. |
+| Vollinhalt läuft im Web trotzdem | Der Client aktiviert das Paket nur in der Desktop-App und im Dev-Server (`client/src/campaign/pack.ts`). |
+| Server-Image | `Dockerfile` bricht den Image-Bau ab, wenn `client/dist` die Marke enthält; `full/` und `desktop/` sind nicht im Build-Kontext. Der alte Container läuft dann weiter. |
+| `npm run deploy` kopiert den Arbeitsordner | `full/`, `desktop/app` und `desktop/release*` bleiben draußen; vor dem Upload prüft das Skript die Dateiliste und sucht die Marke, nach dem Start den ausgelieferten Client (bei Fund: Container stoppen). Vorher wäre ein gebauter Desktop-Client mit hochgeladen worden (auf die Platte des Servers, nicht ausgeliefert). |
+| Deploy vom Laptop aus GitHub (`deploy-on-server.sh`) | `full/` ist nie im öffentlichen Repo; dazu die Dockerfile-Sperre. |
+| Gratis-Installer aus einem Vollbuild (itch.io) | `desktop:dist` ist immer die Demo; jedes Desktop-Skript prüft `desktop/app` auf die passende Edition; die Vollversion liegt in eigenem Ordner mit eigenen Dateinamen. Zur Gratis-Seite gehen nur Dateien aus `desktop/release`. |
+| Man sieht es nicht | Vollbuilds zeigen `FULL` neben der Versionsnummer auf dem Titelbild. |
+
+Was die Sperren **nicht** abdecken:
+- Die Engine ist öffentlich. Wer das Repo klont, kann lokal drei Akte mit den Demo-Inhalten spielen (im Dev-Server `?acts=3`; die Wellen 11–31 sind ohnehin Teil des Klassik-Modus). Privat sind die Inhalte: Relikte, Events, Flüche, Story, Talente, Freischaltungen. Soll auch das zu bleiben, darf dieser Branch nicht ins öffentliche Repo, oder das Repo wird privat.
+- Kopiert jemand Inhalte aus `full/` von Hand in öffentliche Dateien und lässt die Marke weg, merkt das nur ein Mensch beim Review.
+- Der Dev-Server lauscht im LAN (`host: true`), auch `dev:full`.
 
 ## Noch nicht geprüft
 
@@ -40,7 +61,7 @@ npx vitest run --root full          # Tests des Inhaltspakets
 
 **Sofort**
 - [ ] Privates Repo für `full/` anlegen und pushen (z. B. `legion-pixel-full`): sonst liegt der Bezahlinhalt nur auf diesem PC.
-- [ ] Branch `campaign-full` ansehen, nach `main` mergen, deployen (die Web-Version bleibt Demo).
+- [ ] Branch `campaign-full` ansehen. Vor dem Mergen entscheiden, ob die Engine (3 Akte spielbar, ohne die Bezahlinhalte) öffentlich sein darf, siehe „Schutz". Danach deployen: die Web-Version bleibt Demo.
 - [ ] 2–3 Runs spielen; Balance-Notizen (schwache Builder, Bosse) nach `note.md`.
 - [ ] Credits: eigener Name/Handle in `client/src/scenes/TitleScene.ts` (`CREDITS`), wenn gewünscht.
 

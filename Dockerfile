@@ -13,6 +13,9 @@ COPY shared shared
 COPY client client
 COPY server server
 RUN npm run build -w @legion/client
+# This image is the public server and serves the free demo only. The full game's content never
+# gets here (it is not in the repo or the build context); should it ever, the image does not build.
+RUN ! grep -rqF "LEGION-FULL-CONTENT" client/dist
 
 ENV NODE_ENV=production PORT=8080 CLIENT_DIR=/app/client/dist
 EXPOSE 8080

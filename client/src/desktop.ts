@@ -1,8 +1,9 @@
 /**
- * Desktop app (Electron, `desktop/`): the client is built with `vite build --mode desktop` and
+ * Desktop app (Electron, `desktop/`): the client is built with `vite build --mode desktop` (the
+ * demo) or `--mode desktop-full` (the full game, see `vite.config.ts`) and
  * served from `app://legion/`. The preload script hands over a small bridge as `window.legionDesktop`.
  */
-export const DESKTOP = import.meta.env.MODE === 'desktop';
+export const DESKTOP = import.meta.env.MODE === 'desktop' || import.meta.env.MODE === 'desktop-full';
 
 interface DesktopBridge {
   /** `--server=URL` from the command line; overrides the address chosen in the options. */
