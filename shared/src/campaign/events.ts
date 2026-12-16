@@ -1,7 +1,8 @@
 import { Rng } from '../sim/rng.ts';
 import type { GameData } from '../sim/types.ts';
 import { fighterTier } from './draft.ts';
-import { gainRelic, heal, hurtKing } from './ops.ts';
+import { curseDef, randomCurse } from './curses.ts';
+import { addCurse, gainRelic, heal, hurtKing } from './ops.ts';
 import { pack } from './pack.ts';
 import { relicDef, relicOptions } from './relics.ts';
 import type { RunState } from './run.ts';
@@ -50,6 +51,7 @@ function nextTier(base: GameData, id: string, roster: readonly string[]): string
 
 const MERCHANT_RELIC = 60;
 const GOBLIN_TOLL = 30;
+const GOBLIN_LOOT = 90;
 const BANQUET_HEAL = 0.3;
 const BANQUET_GOLD = 60;
 const TRAINING_COST = 0.1;
@@ -103,6 +105,17 @@ const EVENT_LIST: EventDef[] = [
           if (!id) return 'HE THANKS YOU AND MARCHES OFF. THE WRONG WAY.';
           gainRelic(run, base, id);
           return `HE PRESSES SOMETHING INTO YOUR HAND: ${relicDef(id)!.name.toUpperCase()}.`;
+        },
+      },
+      {
+        label: 'ROB HIM',
+        text: `+${GOBLIN_LOOT} GOLD. GOBLINS HOLD GRUDGES`,
+        can: (run) => randomCurse(new Rng(1), run.curses) !== undefined,
+        apply: (run, { base, rng }) => {
+          const curse = randomCurse(rng, run.curses)!;
+          me(run).gold += GOBLIN_LOOT;
+          addCurse(run, base, curse);
+          return `HIS PURSE IS YOURS. SO IS HIS CURSE: ${curseDef(curse)!.name.toUpperCase()}.`;
         },
       },
       { label: 'SEND HIM OFF', text: 'NOTHING HAPPENS', apply: () => 'HE FOLDS THE MAP INTO A HAT AND LEAVES.' },

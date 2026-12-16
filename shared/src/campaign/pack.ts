@@ -1,6 +1,7 @@
 import type { CurseDef } from './curses.ts';
 import type { EventDef } from './events.ts';
 import type { RelicDef } from './relics.ts';
+import type { PackStory } from './story.ts';
 
 /**
  * What a build of the campaign contains. This repo ships the demo pack (the prologue and act 1,
@@ -20,6 +21,8 @@ export interface CampaignPack {
   relics?: RelicDef[];
   curses?: CurseDef[];
   events?: EventDef[];
+  /** The scenes after act 1. */
+  story?: PackStory;
   /** Full pack only: a string the demo build is searched for, so paid content can't slip into it. */
   mark?: string;
 }

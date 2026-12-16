@@ -16,12 +16,15 @@ import {
   SHOP_HEAL,
   SKIP_LUMBER,
   SLOTS,
+  STORY_TEXT,
+  actStory,
   campaignBuilders,
   chooseEvent,
   chooseReward,
   curseDef,
   currentNode,
   describeAbility,
+  endingStory,
   enterNode,
   eventDef,
   fighterTier,
@@ -40,8 +43,11 @@ import {
   rest,
   restHeal,
   shopBuy,
+  storyFor,
+  tell,
   wrapLines,
   type MapNode,
+  type StoryLine,
   type RunState,
   type ShopOffer,
 } from '@legion/shared';
@@ -112,6 +118,10 @@ export class CampaignScene extends Phaser.Scene {
   private slotFocus = lastSlot() - 1;
   /** The opened slot held a run from a build this one can't read (said once on the start screen). */
   private lostRun = false;
+  /** The story box on top of the current view, while a scene is told. */
+  private dialogParts: { destroy(): void }[] = [];
+  /** The ending was told for this visit of the end screen. */
+  private endingTold = false;
   /** Side panel text, set by hovering nodes, faces and relics. */
   private info: Phaser.GameObjects.BitmapText | null = null;
   /** Pulsing reachable nodes; stopped before their icons are destroyed. */
@@ -130,6 +140,9 @@ export class CampaignScene extends Phaser.Scene {
     addSky(this);
     this.parts = [];
     this.pulses = [];
+    // The scene object is reused between visits.
+    this.dialogParts = [];
+    this.endingTold = false;
     this.hand = this.add.image(0, 0, 'icon-hand').setOrigin(1, 0.5).setDepth(OVERLAY_DEPTH + 10).setVisible(false);
     this.tweens.add({ targets: this.hand, x: '-=2', duration: 300, yoyo: true, repeat: -1 });
     const kb = this.input.keyboard!;
@@ -160,6 +173,8 @@ export class CampaignScene extends Phaser.Scene {
   // ---- view plumbing --------------------------------------------------------
 
   private clear(): void {
+    this.dialogParts.forEach((p) => p.destroy());
+    this.dialogParts = [];
     this.pulses.forEach((t) => t.remove());
     this.pulses = [];
     this.parts.forEach((p) => p.destroy());
@@ -201,6 +216,58 @@ export class CampaignScene extends Phaser.Scene {
     this.keys.UP = () => move(-1);
     this.keys.DOWN = () => move(1);
     this.keys.ENTER = this.keys.SPACE = () => this.menu?.items[this.menu.index]?.action();
+  }
+
+  /**
+   * Tells a story scene on top of the current view: one speaker's box at a time, advanced by
+   * click, Enter or Space; Esc skips the rest. `done` runs after the last line.
+   */
+  private dialog(lines: StoryLine[], done: () => void): void {
+    const told = storyFor(lines, profile()?.meta.watch.rescue);
+    const depth = OVERLAY_DEPTH + 50;
+    const keys = this.keys;
+    const close = () => {
+      this.dialogParts.forEach((p) => p.destroy());
+      this.dialogParts = [];
+      this.keys = keys;
+    };
+    const show = (i: number) => {
+      close();
+      const line = told[i];
+      if (!line) return done();
+      const next = () => {
+        sfx(this, 'click');
+        show(i + 1);
+      };
+      const zone = this.add.zone(0, 0, VIEW_W, VIEW_H).setOrigin(0, 0).setInteractive({ useHandCursor: true }).setDepth(depth);
+      zone.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
+        e.stopPropagation();
+        next();
+      });
+      this.dialogParts = [
+        zone,
+        this.add.rectangle(0, 0, VIEW_W, VIEW_H, 0x000010, 0.45).setOrigin(0, 0).setDepth(depth),
+        ff6Window(this, 8, 98, 464, 73).setDepth(depth),
+        this.add.image(20, 114, facesetKey(line.face)).setOrigin(0, 0).setDepth(depth),
+        this.add.bitmapText(70, 107, FONT, line.name).setTint(GOLD).setDepth(depth),
+        this.add.bitmapText(70, 122, FONT, wrap(line.text, STORY_TEXT.width).join('\n')).setLineSpacing(3).setDepth(depth),
+        this.add.bitmapText(462, 160, FONT, `${i + 1}/${told.length}`).setOrigin(1, 0).setTint(DIM).setDepth(depth),
+      ];
+      this.keys = { ENTER: next, SPACE: next, ESC: () => (close(), done()) };
+    };
+    show(0);
+  }
+
+  /** Tells a scene of the run once (remembered in the run), then goes on. */
+  private tellOnce(id: string, lines: StoryLine[] | undefined, then: () => void): boolean {
+    const run = this.run!;
+    if (!lines?.length || run.told.includes(id)) return false;
+    this.dialog(lines, () => {
+      this.run = tell(this.run!, id);
+      saveRun(this.run);
+      then();
+    });
+    return true;
   }
 
   /** Blocks clicks to the view below an overlay. */
@@ -315,7 +382,7 @@ export class CampaignScene extends Phaser.Scene {
     items.push({ label: 'START THE LAST WATCH', action: () => start(() => this.startWatch()) });
     // Players who started a free run before the prologue existed keep that way in.
     if (p.meta.watch.cleared || (p.run && !p.run.watch)) {
-      items.push({ label: 'FREE RUN / CHOOSE BUILDER', action: () => start(() => this.showBuilders()) });
+      items.push({ label: 'THE LONG ROAD / CHOOSE BUILDER', action: () => start(() => this.showBuilders()) });
     }
     items.push({ label: 'CHANGE SAVE', action: () => this.showSlots() });
     items.push({ label: 'BACK', action: () => this.toTitle() });
@@ -426,6 +493,8 @@ export class CampaignScene extends Phaser.Scene {
     if (run.watch) return this.showWatch();
     if (run.status === 'won' || run.status === 'lost') return this.showEnd();
     this.drawMap();
+    // An act opens with its scene, over the fresh map.
+    if (run.status === 'map' && run.at === null && this.tellOnce(`intro-${run.act}`, actStory(run.act)?.intro, () => this.showRun())) return;
     if (run.status === 'reward') this.rewardOverlay();
     else if (run.status === 'shop') this.shopOverlay();
     else if (run.status === 'rest') this.restOverlay();
@@ -486,7 +555,7 @@ export class CampaignScene extends Phaser.Scene {
     const ending: [string, string, string, string] = won
       ? [pip, 'PIP / THE FIRST BELL', forge
         ? 'ORIN CAST A NEW BELL FROM THE BROKEN GOLEM. PIP RANG IT UNTIL EVERY HOUSE HAD A LIGHT IN THE WINDOW.'
-        : 'VALE TIED A NEW ROPE TO THE BELL. THIS TIME PIP RANG IT TWICE. EVERYONE WAS HOME.', 'FREE RUN UNLOCKED. CHOOSE YOUR BUILDER.']
+        : 'VALE TIED A NEW ROPE TO THE BELL. THIS TIME PIP RANG IT TWICE. EVERYONE WAS HOME.', 'THE LONG ROAD AWAITS. CHOOSE YOUR BUILDER.']
       : ['runesage', 'BRAM / THE LAST WALL', 'THE GATE GAVE WAY. I GOT THE FAMILIES INTO THE WOODS. PIP KEPT HIS LITTLE LAMP ON FOR US.', 'TRY A STRONGER FRONT LINE NEXT TIME.'];
     const [portrait, name, speech, hint] = ended ? ending : scenes[wave - 1]!;
     this.window(8, 126, 464, 73);
@@ -498,7 +567,7 @@ export class CampaignScene extends Phaser.Scene {
       this.text(18, 222, run.stats.waves + ' WAVES   ' + run.stats.leaks + ' LEAKS   ' + watch.barricades + ' WALLS', DIM);
       const again = () => this.startWatch();
       this.button(14, 244, 110, 'PLAY AGAIN', again);
-      if (won) this.button(173, 244, 134, 'FREE RUN', () => this.showBuilders());
+      if (won) this.button(173, 244, 134, 'THE LONG ROAD', () => this.showBuilders());
       this.button(376, 244, 90, 'MENU', () => this.showStart());
       this.keys.ENTER = this.keys.SPACE = won ? () => this.showBuilders() : again;
       return;
@@ -526,7 +595,7 @@ export class CampaignScene extends Phaser.Scene {
     const me = run.army.players[0]!;
     // Top bar: builder and act, king HP, gold and lumber, menu.
     this.window(2, 1, 476, 23);
-    this.text(8, 8, `${actLabel(run)} ${upper(D.builders[run.builder]?.name ?? '?', 10)}`, GOLD);
+    this.text(8, 8, `${actLabel(run)} ${upper(D.builders[run.builder]?.name ?? '?', 10)}`, GOLD).setInteractive().on('pointerover', () => this.setInfo(this.actInfo()));
     const max = kingMax(run, D);
     const bar = this.keep(this.add.graphics());
     bar.fillStyle(0x000000, 0.7).fillRect(176, 10, 60, 6);
@@ -598,6 +667,13 @@ export class CampaignScene extends Phaser.Scene {
       this.keys.ENTER = this.keys.SPACE = () => this.go(options[this.focus]!);
     }
     this.keys.ESC = () => this.toTitle();
+  }
+
+  /** The act's region and the run's difficulty, for the side panel. */
+  private actInfo(): string {
+    const run = this.run!;
+    const diff = DIFFICULTIES[run.difficulty];
+    return `${actLabel(run)}: ${upper(actStory(run.act)?.name ?? 'THE ROAD')}${diff?.text ? `\n${upper(diff.name)}: ${diff.text}` : ''}`;
   }
 
   private setFocus(i: number, options: MapNode[], frames: Map<string, Phaser.GameObjects.Image>): void {
@@ -679,8 +755,9 @@ export class CampaignScene extends Phaser.Scene {
     sfx(this, 'click');
     this.run = next;
     saveRun(next);
-    if (next.status === 'battle') this.toBattle();
-    else this.showRun();
+    if (next.status !== 'battle') return this.showRun();
+    // The act's boss has a word first.
+    if (node.kind !== 'boss' || !this.tellOnce(`boss-${next.act}`, actStory(next.act)?.boss, () => this.toBattle())) this.toBattle();
   }
 
   private toBattle(): void {
@@ -946,12 +1023,14 @@ export class CampaignScene extends Phaser.Scene {
   /** An act's boss has fallen and its rewards are taken: a breath before the next map. */
   private actOverlay(): void {
     const run = this.run!;
+    if (this.tellOnce(`cleared-${run.act}`, actStory(run.act)?.cleared, () => this.showRun())) return;
     const last = run.act >= pack().acts;
     const depth = OVERLAY_DEPTH;
     this.blocker(depth);
     this.window(100, 70, 280, 120, depth);
     this.keep(this.add.bitmapText(VIEW_W / 2, 92, FONT, `ACT ${run.act} CLEARED!`).setOrigin(0.5).setScale(2).setTint(0xffd060).setDepth(depth));
-    const lines = [`THE KING RESTED: +${Math.round(ACT_HEAL * 100)}% HP`, last ? 'ONE BATTLE IS LEFT.' : 'THE ROAD GOES ON.'];
+    const ahead = actStory(run.act + 1)?.name;
+    const lines = [`THE KING RESTED: +${Math.round(ACT_HEAL * 100)}% HP`, ahead ? `AHEAD: ${upper(ahead)}` : last ? 'ONE BATTLE IS LEFT.' : 'THE ROAD GOES ON.'];
     this.keep(this.add.bitmapText(VIEW_W / 2, 124, FONT, lines.join('\n')).setOrigin(0.5).setCenterAlign().setLineSpacing(3).setTint(DIM).setDepth(depth));
     const go = () => this.take(nextAct(run));
     this.button(VIEW_W / 2 - 60, 156, 120, last ? 'TO THE FINALE' : `TO ACT ${run.act + 1}`, go, depth + 2);
@@ -989,5 +1068,9 @@ export class CampaignScene extends Phaser.Scene {
     this.button(VIEW_W / 2 + 10, 232, 100, 'MENU', () => this.toTitle());
     this.keys.ENTER = this.keys.SPACE = () => this.showBuilders();
     this.keys.ESC = () => this.toTitle();
+    if (!this.endingTold) {
+      this.endingTold = true;
+      this.dialog(endingStory(won), () => {});
+    }
   }
 }

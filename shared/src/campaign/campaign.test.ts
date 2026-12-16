@@ -4,12 +4,14 @@ import { botCommands } from '../sim/bot.ts';
 import { Game } from '../sim/game.ts';
 import { Rng } from '../sim/rng.ts';
 import { campaignBuilders, draftOptions, fighterTier, starterOptions } from './draft.ts';
+import { contentProblems } from './checks.ts';
 import { allCurses } from './curses.ts';
 import { allEvents, eventDef } from './events.ts';
 import { MAP_ROWS, MIN_FIGHTS, findNode, generateAct, isFight, type ActMap, type MapNode } from './map.ts';
 import { addCurse, ambush, draftFor, runMods } from './ops.ts';
 import { DEMO_PACK, usePack, type CampaignPack } from './pack.ts';
 import { RELICS, allRelics, applyRelics, relicDef, relicOptions, type RelicDef } from './relics.ts';
+import { STORY_TEXT, actStory, allStory, endingStory, storyFor } from './story.ts';
 import { CARD_TEXT, CHOICE_TEXT, SCENE_TEXT, wrapLines } from './text.ts';
 import { ACT_HEAL, DRAFT_OPTIONS, KING_GUARD, PRICES, ROSTER_CAP, SKIP_LUMBER, campaignData, kingMaxHp } from './rules.ts';
 import {
@@ -30,6 +32,7 @@ import {
   nodeWaves,
   rest,
   shopBuy,
+  tell,
   type RunState,
 } from './run.ts';
 
@@ -487,6 +490,10 @@ describe('events and curses', () => {
     expect(run.curses).toHaveLength(curses - 1);
   });
 
+  it('passes the content checks the full game\'s pack runs too', () => {
+    expect(contentProblems(D)).toEqual([]);
+  });
+
   it('keeps every text within its card', () => {
     const fits = (text: string, box: { width: number; lines: number }) => {
       const lines = wrapLines(text, box.width);
@@ -495,6 +502,8 @@ describe('events and curses', () => {
     for (const r of allRelics()) expect(fits(r.text, CARD_TEXT), r.id).toBe(true);
     for (const r of allRelics()) expect(wrapLines(r.name.toUpperCase(), CARD_TEXT.width).length, r.id).toBeLessThanOrEqual(2);
     for (const c of allCurses()) expect(c.text.length, c.id).toBeLessThanOrEqual(44);
+    for (const l of allStory()) expect(fits(l.text, STORY_TEXT), l.text).toBe(true);
+    for (const l of allStory()) expect(l.name.length, l.name).toBeLessThanOrEqual(30);
     for (const e of allEvents()) {
       expect(fits(e.text, SCENE_TEXT), e.id).toBe(true);
       expect(e.choices.length, e.id).toBeLessThanOrEqual(3);
@@ -503,6 +512,19 @@ describe('events and curses', () => {
         expect(fits(c.text, CHOICE_TEXT), `${e.id}/${c.label}`).toBe(true);
       }
     }
+  });
+
+  it('tells act 1 in every build, colored by the prologue\'s rescue', () => {
+    const act = actStory(1)!;
+    expect(act.intro.length).toBeGreaterThan(0);
+    expect(storyFor(act.cleared, 'forge').some((l) => l.rescue === 'forge')).toBe(true);
+    expect(storyFor(act.cleared, 'forge').some((l) => l.rescue === 'post')).toBe(false);
+    expect(storyFor(act.cleared, undefined).every((l) => !l.rescue)).toBe(true);
+    expect(actStory(2)).toBeUndefined();
+    expect(endingStory(true).length).toBeGreaterThan(0);
+    expect(endingStory(false).length).toBeGreaterThan(0);
+    const run = newRun(D, 1, 'grove');
+    expect(tell(tell(run, 'intro-1'), 'intro-1').told).toEqual(['intro-1']);
   });
 
   it('adds the pack\'s relics to the base ones and discounts the shop', () => {

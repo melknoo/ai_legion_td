@@ -69,6 +69,8 @@ export interface RunState {
   curses: string[];
   /** Events met so far: a run shows each once before any repeats. */
   seenEvents: string[];
+  /** Story scenes already shown (ids the client picks, e.g. `intro-2`). */
+  told: string[];
   /** The event on screen; `result` once a choice is made. */
   event?: { id: string; result?: string };
   /** Drafts left that offer one fighter more. */
@@ -108,6 +110,7 @@ export function newRun(d: GameData, seed: number, builder: string, options: RunO
     relics: [],
     curses: [],
     seenEvents: [],
+    told: [],
     army: {
       players: [
         {
@@ -234,6 +237,11 @@ export function nodeWaves(run: RunState, node: MapNode): [number, number] | null
   return [first, first + 1];
 }
 
+/** Income a node adds for its fights: the base income of its first wave and what relics give. */
+function nodeIncome(run: RunState, firstWave: number): number {
+  return Math.max(0, incomeAt(firstWave) + runMods(run).income);
+}
+
 export interface NodeBattle {
   data: GameData;
   seed: number;
@@ -249,7 +257,7 @@ export function nodeBattle(run: RunState, base: GameData): NodeBattle | null {
   const data = runData(run, base);
   const [firstWave, lastWave] = waves;
   const start: CampaignStart = JSON.parse(JSON.stringify(run.army)) as CampaignStart;
-  if (!run.watch) for (const p of start.players) p.income += incomeAt(firstWave);
+  if (!run.watch) for (const p of start.players) p.income += nodeIncome(run, firstWave);
   const creep = data.waves[firstWave - 1]?.creep ?? '';
   const affix = node.affix && Object.hasOwn(AFFIXES, node.affix) ? AFFIXES[node.affix]!.make(data, creep) : undefined;
   return {
@@ -301,7 +309,7 @@ export function finishBattle(run: RunState, base: GameData, result: BattleResult
     next.status = node.kind === 'boss' ? 'won' : lastWave === 3 ? 'rescue' : 'map';
     return next;
   }
-  for (const p of next.army.players) p.income = Math.max(0, p.income - incomeAt(firstWave));
+  for (const p of next.army.players) p.income = Math.max(0, p.income - nodeIncome(run, firstWave));
   if (node.prize) for (const p of next.army.players) p.gold += node.prize;
   if (next.relics.includes(PIGGY_BANK)) {
     for (const p of next.army.players) p.gold += Math.min(PIGGY_MAX, Math.floor(p.gold * PIGGY_RATE));
@@ -374,6 +382,11 @@ export function nextAct(run: RunState): RunState {
   next.returnTo = 'map';
   next.status = 'map';
   return next;
+}
+
+/** Marks a story scene as shown. */
+export function tell(run: RunState, id: string): RunState {
+  return run.told.includes(id) ? run : { ...run, told: [...run.told, id] };
 }
 
 /** Takes choice `index` of the event on screen; its outcome stays up until `leaveEvent`. */
@@ -468,6 +481,7 @@ export function parseRun(json: string): RunState | null {
       run.version = 3;
     }
     if (run.version !== RUN_VERSION) return null;
+    run.told ??= [];
     return run;
   } catch {
     return null;

@@ -3,7 +3,7 @@ import type { GameData } from '../sim/types.ts';
 import { curseDef } from './curses.ts';
 import { draftOptions } from './draft.ts';
 import { AFFIX_IDS, findNode } from './map.ts';
-import { TIN_CROWN, TIN_CROWN_HP, relicDef } from './relics.ts';
+import { relicDef } from './relics.ts';
 import { DRAFT_OPTIONS, DRAFT_TIERS, NO_RUN_MODS, campaignData, kingMaxHp, type RunMods } from './rules.ts';
 import type { RunState } from './run.ts';
 import { watchData } from './watch.ts';
@@ -37,9 +37,10 @@ export function runMods(run: RunState): RunMods {
 
 export function gainRelic(run: RunState, base: GameData, id: string): boolean {
   if (!relicDef(id) || run.relics.includes(id)) return false;
+  const before = kingMax(run, base);
   run.relics.push(id);
-  // A bigger crown also fills the new HP.
-  if (id === TIN_CROWN) run.army.king.hp += Math.round(base.units[base.rules.king.unit]!.hp * TIN_CROWN_HP);
+  // A relic that makes the king bigger also fills the new HP.
+  run.army.king.hp += Math.max(0, kingMax(run, base) - before);
   return true;
 }
 

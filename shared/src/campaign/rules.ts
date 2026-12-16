@@ -31,8 +31,10 @@ export interface RunMods {
   shopDiscount: number;
   /** Added to the share a rest heals. */
   restHeal: number;
+  /** Gold income per wave on top of the base income. */
+  income: number;
 }
-export const NO_RUN_MODS: Readonly<RunMods> = { draftOptions: 0, shopDiscount: 0, restHeal: 0 };
+export const NO_RUN_MODS: Readonly<RunMods> = { draftOptions: 0, shopDiscount: 0, restHeal: 0, income: 0 };
 
 export interface Difficulty {
   name: string;
