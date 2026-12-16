@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import type { FxKey, ProjKey, SoundKey } from '../assets/manifest.ts';
 import { settings } from '../settings.ts';
+import { musicVoices } from './music.ts';
 
 /** Per-sound loudness, so frequent combat sounds sit under the rare important ones. */
 const VOLUME: Partial<Record<SoundKey, number>> = {
@@ -18,7 +19,7 @@ const lastPlayed = new Map<SoundKey, number>();
 /** Plays a sound effect unless muted or the same one just played. */
 export function sfx(scene: Phaser.Scene, key: SoundKey, volume = 1): void {
   const s = settings();
-  if (!s.sound || s.volume <= 0 || scene.sound.getAllPlaying().length >= MAX_VOICES) return;
+  if (!s.sound || s.volume <= 0 || scene.sound.getAllPlaying().length - musicVoices() >= MAX_VOICES) return;
   const now = performance.now();
   if (now - (lastPlayed.get(key) ?? -Infinity) < MIN_GAP_MS) return;
   if (!scene.cache.audio.exists(key)) return;

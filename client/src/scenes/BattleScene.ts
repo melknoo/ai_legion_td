@@ -7,6 +7,7 @@ import {
   MELEE_RANGE,
   MODE_IDS,
   curseDef,
+  inFinale,
   relicDef,
   STATUS,
   canReposition,
@@ -30,6 +31,7 @@ import { AURA_GLOW, DEBUFF_GLOW, activeAuras, auraTotals, carriedAura } from '..
 import { FieldMap, LANE_PX, MAP_GAP, type MapSlot } from '../render/fieldMap.ts';
 import { FX_SOUND, SHOT_SOUND, sfx } from '../audio/sfx.ts';
 import { clearRejoin } from '../net/rejoin.ts';
+import { music, type Track } from '../audio/music.ts';
 import { saveRun } from '../campaign/save.ts';
 import { attackStyle } from '../render/attackStyle.ts';
 import { settings } from '../settings.ts';
@@ -247,6 +249,7 @@ export class BattleScene extends Phaser.Scene {
     this.campaign = finishBattle(run, LEGION_DATA, { won, state: won ? (this.session as LocalSession).game.campaignState() : undefined, leaks: me.leaks });
     saveRun(this.campaign);
     sfx(this, won ? 'win' : 'lose');
+    if (this.campaign.status === 'won' || this.campaign.status === 'lost') music(this, won ? 'won' : 'lost');
     if (run.watch) {
       const gold = game.data.waves[run.wave - 1]!.levelBonus;
       const headline = won ? node?.kind === 'boss' ? 'BELLBREAKER FALLS!' : 'THE GATE HOLDS!' : 'BARRICADE LOST';
@@ -266,8 +269,17 @@ export class BattleScene extends Phaser.Scene {
     this.ui.showChoices(bottom + 4, [{ label: 'CONTINUE', action: () => this.toMenu() }]);
   }
 
+  /** The music for a wave: its own theme for bosses and for the campaign's last battle. */
+  private trackFor(wave: number): Track {
+    const game = this.session.game;
+    if (this.campaign && inFinale(this.campaign)) return 'rift';
+    return game.data.units[game.data.waves[wave - 1]?.creep ?? '']?.boss ? 'boss' : 'battle';
+  }
+
   create(): void {
     const game = this.session.game;
+    // Recorded clips get their sound in the edit.
+    music(this, SHOWCASE ? null : this.trackFor(game.wave));
     this.map = new FieldMap(game, this.me);
     // Ground reaches past the map's sides so the margin the camera shows isn't void; arenas are paved
     // as wide as the lanes. Whole 16 px tiles keep the grass in step with the grid. Above each area it
@@ -1228,6 +1240,7 @@ export class BattleScene extends Phaser.Scene {
           this.slotMode = 'build';
           for (const view of this.views.values()) view.fought = false;
         }
+        if (!SHOWCASE && (ev.phase === 'fight' || ev.phase === 'build')) music(this, this.trackFor(ev.wave));
         if (ev.phase === 'fight') {
           // Campaign nodes have no sends: the card stays where it was.
           if (!game.pve) this.slotMode = 'send';
@@ -1378,6 +1391,7 @@ export class BattleScene extends Phaser.Scene {
     const me = game.players[this.me]!;
     const title = winner === null ? 'DRAW' : winner === me.team ? 'VICTORY!' : 'DEFEAT...';
     sfx(this, winner === me.team ? 'win' : 'lose');
+    if (!SHOWCASE) music(this, winner === me.team ? 'won' : 'lost');
     const fallen = ([0, 1] as const).find((t) => game.king(t).hp <= 0);
     const reason = fallen === undefined ? 'ALL WAVES SURVIVED' : `${fallen === me.team ? 'YOUR' : 'FOE'} KING FELL IN WAVE ${game.wave}`;
     const rows = game.players.map((p) => {

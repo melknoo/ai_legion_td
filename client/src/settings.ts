@@ -3,13 +3,15 @@ export interface Settings {
   sound: boolean;
   /** Effects volume 0..1. */
   volume: number;
+  /** Music volume 0..1 (0 = none). */
+  music: number;
   shake: boolean;
   /** Desktop app: game server address; empty = the official one (`net/server.ts`). */
   server: string;
 }
 
 const KEY = 'legion.settings';
-const DEFAULTS: Settings = { sound: true, volume: 0.6, shake: true, server: '' };
+const DEFAULTS: Settings = { sound: true, volume: 0.6, music: 0.5, shake: true, server: '' };
 
 let current: Settings | null = null;
 

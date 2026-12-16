@@ -11,6 +11,7 @@ import { ff6Window } from '../ui/ff6Window.ts';
 import { facesetKey } from '../ui/Hud.ts';
 import { TextInput } from '../ui/TextInput.ts';
 import { howToPlay } from '../ui/howToPlay.ts';
+import { music } from '../audio/music.ts';
 import { OPTION_ITEMS, clickStep } from '../ui/options.ts';
 import { onKey } from '../ui/keys.ts';
 import { TOUCH } from '../ui/touch.ts';
@@ -82,6 +83,7 @@ export class TitleScene extends Phaser.Scene {
 
   create(): void {
     layoutCamera(this);
+    music(this, 'title');
     this.name = readName();
     this.drawBackground();
     this.drawLogo();

@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import { desktop } from '../desktop.ts';
 import { FONT } from '../scenes/BootScene.ts';
+import { refreshMusic } from '../audio/music.ts';
 import { settings, updateSettings } from '../settings.ts';
 import { ff6Window } from './ff6Window.ts';
 import { TextButton } from './TextButton.ts';
@@ -29,10 +30,23 @@ const CHAR_W = 8;
 const onOff = (on: boolean) => (on ? 'ON' : 'OFF');
 
 export const OPTION_ITEMS: OptionItem[] = [
-  { label: () => `SOUND        < ${onOff(settings().sound)} >`, change: () => updateSettings({ sound: !settings().sound }) },
+  {
+    label: () => `SOUND        < ${onOff(settings().sound)} >`,
+    change: () => {
+      updateSettings({ sound: !settings().sound });
+      refreshMusic();
+    },
+  },
   {
     label: () => `VOLUME       < ${String(Math.round(settings().volume * 10)).padStart(2)} >`,
     change: (step) => updateSettings({ volume: Math.min(1, Math.max(0, Math.round(settings().volume * 10 + step) / 10)) }),
+  },
+  {
+    label: () => `MUSIC        < ${String(Math.round(settings().music * 10)).padStart(2)} >`,
+    change: (step) => {
+      updateSettings({ music: Math.min(1, Math.max(0, Math.round(settings().music * 10 + step) / 10)) });
+      refreshMusic();
+    },
   },
   { label: () => `SCREEN SHAKE < ${onOff(settings().shake)} >`, change: () => updateSettings({ shake: !settings().shake }) },
   { label: () => `TIPS         < ${onOff(tipsEnabled())} >`, change: () => setTipsEnabled(!tipsEnabled()) },

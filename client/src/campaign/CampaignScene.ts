@@ -55,6 +55,7 @@ import {
   type RunState,
   type ShopOffer,
 } from '@legion/shared';
+import { music } from '../audio/music.ts';
 import { sfx } from '../audio/sfx.ts';
 import { builderPortrait } from '../assets/manifest.ts';
 import { VIEW_H, VIEW_W, layoutCamera } from '../layout.ts';
@@ -312,6 +313,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
   /** Three profiles, each with its own progress and run. */
   private showSlots(): void {
     this.clear();
+    music(this, 'hub');
     this.keep(village(this));
     this.text(240, 10, 'CAMPAIGN   /   CHOOSE A SAVE', DIM).setOrigin(0.5, 0);
     const slots = readSlots();
@@ -377,6 +379,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const p = profile();
     if (!p) return this.showSlots();
     this.clear();
+    music(this, 'hub');
     const cleared = p.meta.watch.cleared;
     // The village: the prologue's stage, then (at dawn, with whoever was saved) the place every run starts from.
     this.keep(village(this, cleared ? villageAfter(p.meta.watch.rescue) : undefined));
@@ -429,6 +432,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const p = profile();
     if (!p) return this.showSlots();
     this.clear();
+    music(this, 'hub');
     this.text(8, 10, 'CHOOSE YOUR BUILDER', GOLD);
     this.text(472, 10, `RENOWN ${p.meta.renown}`, 0xffffff).setOrigin(1, 0);
     const open = (id: string) => builderUnlocked(profile()!, id);
@@ -568,6 +572,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const forge = watch.rescue === 'forge';
     const ended = run.status === 'won' || run.status === 'lost';
     const won = run.status === 'won';
+    music(this, !ended ? 'watch' : won ? 'won' : 'lost');
     this.keep(village(this, run));
     this.text(16, 10, 'I   THE LAST WATCH', GOLD);
     this.text(462, 10, ended ? (won ? 'DAWN' : 'FALLEN') : 'WAVE ' + wave + ' / ' + WATCH_WAVES.length, DIM).setOrigin(1, 0);
@@ -646,6 +651,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
   private drawMap(): void {
     this.clear();
     const run = this.run!;
+    music(this, inFinale(run) ? 'rift' : run.act === 2 ? 'road2' : run.act >= 3 ? 'road3' : 'road1');
     const me = run.army.players[0]!;
     // Top bar: builder and act, king HP, gold and lumber, menu.
     this.window(2, 1, 476, 23);
@@ -1097,6 +1103,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const run = this.run!;
     const won = run.status === 'won';
     const demo = pack().id === 'demo';
+    music(this, won ? 'won' : 'lost');
     // The run is over: nothing left to continue.
     clearRun();
     this.keep(this.add.bitmapText(VIEW_W / 2, 50, FONT, won ? (demo ? 'ACT CLEARED!' : 'VICTORY!') : 'THE KING HAS FALLEN').setOrigin(0.5).setScale(2).setTint(won ? 0xffd060 : BAD));
