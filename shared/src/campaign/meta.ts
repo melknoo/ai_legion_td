@@ -1,4 +1,5 @@
 import type { GameData } from '../sim/types.ts';
+import { award, type AchievementDef } from './achievements.ts';
 import { campaignBuilders } from './draft.ts';
 import { pack } from './pack.ts';
 import { HISTORY, type Profile, type RunRecord } from './profile.ts';
@@ -31,6 +32,8 @@ export function renownFor(run: RunState): number {
 export interface Settlement {
   profile: Profile;
   record: RunRecord;
+  /** Achievements the run earned. */
+  earned: AchievementDef[];
 }
 
 /**
@@ -57,10 +60,12 @@ export function settleRun(profile: Profile, run: RunState): Settlement | null {
       },
       history: [record, ...m.history].slice(0, HISTORY),
       seenRelics: [...new Set([...m.seenRelics, ...run.relics])],
+      wonWith: won && !m.wonWith.includes(run.builder) ? [...m.wonWith, run.builder] : m.wonWith,
     },
   };
   delete next.run;
-  return { profile: next, record };
+  const awarded = award(next, run);
+  return { profile: awarded.profile, record, earned: awarded.earned };
 }
 
 /** True when the build has something to spend renown on. */

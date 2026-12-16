@@ -44,6 +44,8 @@ export interface ProfileMeta {
   history: RunRecord[];
   /** Relics a finished run carried: the collection. */
   seenRelics: string[];
+  /** Builders a run was won with. */
+  wonWith: string[];
   achievements: string[];
 }
 
@@ -66,6 +68,7 @@ const newMeta = (): ProfileMeta => ({
   talents: {},
   history: [],
   seenRelics: [],
+  wonWith: [],
   achievements: [],
 });
 
@@ -121,6 +124,7 @@ export function parseProfile(json: string): ProfileRead {
       talents: Object.fromEntries(ids(Object.keys(talents)).map((k) => [k, Math.floor(count(talents[k]))])),
       history: (Array.isArray(meta.history) ? meta.history : []).flatMap((r) => record(r) ?? []).slice(0, HISTORY),
       seenRelics: ids(meta.seenRelics),
+      wonWith: ids(meta.wonWith),
       achievements: ids(meta.achievements),
     },
   };

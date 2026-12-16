@@ -14,3 +14,4 @@ export * from './story.ts';
 export * from './checks.ts';
 export * from './talents.ts';
 export * from './meta.ts';
+export * from './achievements.ts';

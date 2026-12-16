@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LEGION_DATA as D } from '../data/legion.ts';
+import { achievementDef, award } from './achievements.ts';
 import { buyTalent, builderUnlocked, difficultiesOpen, renownFor, settleRun, talentCost, talentLevel, unlockBuilder, type PackMeta } from './meta.ts';
 import { kingMax, queueRelics, runMods } from './ops.ts';
 import { DEMO_PACK, usePack } from './pack.ts';
@@ -50,6 +51,21 @@ describe('renown and records', () => {
     expect(settleRun(profile, { ...run, watch: { barricades: 1 } })).toBeNull();
     // The slot survives storage with everything it gained.
     expect(parseProfile(JSON.stringify(after)).profile).toEqual(after);
+  });
+
+  it('awards achievements once, for the run and for the totals', () => {
+    const run = finished('won', { stats: { waves: 12, nodes: 9, leaks: 3, elites: 3, bosses: 1 }, curses: ['leaky-roof'] });
+    const first = settleRun(withRun(newProfile('', 0), run), run)!;
+    expect(first.earned.map((a) => a.id).sort()).toEqual(['border-fort', 'clean-sweep', 'cursed-crown', 'elite-hunter']);
+    expect(first.profile.meta.wonWith).toEqual(['grove']);
+    const again = settleRun(first.profile, run)!;
+    expect(again.earned).toEqual([]);
+    expect(again.profile.meta.achievements).toEqual(first.profile.meta.achievements);
+    // The prologue's achievement comes with its flag, without a run.
+    const cleared = withRun(newProfile('', 0), { ...finished('won'), watch: { barricades: 3 } });
+    expect(award(cleared).earned.map((a) => a.id)).toEqual(['last-watch']);
+    expect(award(newProfile('', 0)).earned).toEqual([]);
+    expect(achievementDef('constructor')).toBeUndefined();
   });
 
   it('keeps the newest runs only', () => {

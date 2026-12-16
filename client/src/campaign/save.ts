@@ -1,5 +1,18 @@
-import { SLOTS, legacyProfile, newProfile, parseProfile, settleRun, withRun, type Profile, type RunRecord, type RunState } from '@legion/shared';
+import {
+  SLOTS,
+  award,
+  legacyProfile,
+  newProfile,
+  parseProfile,
+  settleRun,
+  withRun,
+  type AchievementDef,
+  type Profile,
+  type RunRecord,
+  type RunState,
+} from '@legion/shared';
 import { desktop } from '../desktop.ts';
+import { platform } from '../platform.ts';
 
 /**
  * Campaign saves: three profile slots, each with its progress and at most one run in progress.
@@ -129,8 +142,27 @@ export function openSlot(slot: number): Profile | null {
   return profile;
 }
 
+/** Achievements earned since the scene last asked (shown as toasts). */
+let earned: AchievementDef[] = [];
+
+function announce(list: AchievementDef[]): void {
+  for (const a of list) platform.unlock(a.id);
+  earned.push(...list);
+}
+
+/** Achievements earned since the last call. */
+export function takeEarned(): AchievementDef[] {
+  const out = earned;
+  earned = [];
+  return out;
+}
+
 function write(): void {
   if (!active) return;
+  // Whatever changed may have earned something (the prologue cleared, a talent learned).
+  const awarded = award(active.profile);
+  active.profile = awarded.profile;
+  announce(awarded.earned);
   const now = Date.now();
   active.profile = { ...active.profile, playtime: active.profile.playtime + Math.min(MAX_PLAY_GAP_S, Math.max(0, Math.round((now - active.since) / 1000))) };
   active.since = now;
@@ -162,6 +194,7 @@ export function saveRun(run: RunState): void {
     if (result) {
       active!.profile = result.profile;
       settled = result.record;
+      announce(result.earned);
       return write();
     }
   }

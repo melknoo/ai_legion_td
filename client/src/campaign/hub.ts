@@ -4,6 +4,7 @@ import {
   LEGION_DATA as D,
   TALENT_BRANCHES,
   TALENT_TEXT,
+  allAchievements,
   allRelics,
   allTalents,
   buyTalent,
@@ -123,19 +124,39 @@ export function showTalents(v: HubView, back: () => void, focus = { col: 0, row:
   v.keys.ENTER = v.keys.SPACE = buy;
 }
 
-/** Totals and the last runs of the open slot; a second page lists the relic collection. */
-export function showRecords(v: HubView, back: () => void, page: 'runs' | 'relics' = 'runs'): void {
+const PAGES = ['runs', 'relics', 'feats'] as const;
+type Page = (typeof PAGES)[number];
+
+/** Totals and the last runs of the open slot; further pages list the relic collection and the achievements. */
+export function showRecords(v: HubView, back: () => void, page: Page = 'runs'): void {
   const p = profile();
   if (!p) return back();
   v.clear();
-  header(v, page === 'runs' ? 'RECORDS' : 'RECORDS / RELICS', p);
+  header(v, page === 'runs' ? 'RECORDS' : page === 'relics' ? 'RECORDS / RELICS' : 'RECORDS / ACHIEVEMENTS', p);
   const relics = allRelics();
   const found = relics.filter((r) => p.meta.seenRelics.includes(r.id)).length;
-  const flip = () => showRecords(v, back, page === 'runs' ? 'relics' : 'runs');
-  v.button(8, 244, 120, page === 'runs' ? `RELICS ${found}/${relics.length}` : 'TOTALS', flip);
+  const feats = allAchievements();
+  const done = feats.filter((a) => p.meta.achievements.includes(a.id)).length;
+  const to = (step: number) => showRecords(v, back, PAGES[(PAGES.indexOf(page) + step + PAGES.length) % PAGES.length]);
+  const tab = (x: number, target: Page, label: string) => v.button(x, 244, 116, label, () => showRecords(v, back, target)).setActive(page === target);
+  tab(8, 'runs', 'TOTALS');
+  tab(128, 'relics', `RELICS ${found}/${relics.length}`);
+  tab(248, 'feats', `FEATS ${done}/${feats.length}`);
   v.button(388, 244, 80, 'BACK', back);
-  v.keys.LEFT = v.keys.RIGHT = flip;
+  v.keys.LEFT = () => to(-1);
+  v.keys.RIGHT = () => to(1);
   v.keys.ESC = v.keys.ENTER = v.keys.SPACE = back;
+  if (page === 'feats') {
+    v.window(4, 28, 472, 210);
+    // One line each: the name, then how it is earned.
+    feats.slice(0, 22).forEach((a, i) => {
+      const got = p.meta.achievements.includes(a.id);
+      const y = 35 + i * 9;
+      v.text(12, y, upper(a.name, 18), got ? GOLD : 0x7078a8);
+      v.text(164, y, a.text.slice(0, 38), got ? 0xffffff : 0x7078a8);
+    });
+    return;
+  }
   if (page === 'relics') {
     // Relics a finished run carried show their name, the rest stay hidden.
     v.window(4, 28, 472, 210);

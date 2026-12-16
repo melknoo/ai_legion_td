@@ -68,7 +68,7 @@ import { TextButton } from '../ui/TextButton.ts';
 import { TOUCH, bindPress } from '../ui/touch.ts';
 import { ARMOR_INFO, ATTACK_INFO } from '../ui/typeInfo.ts';
 import { playtime, showRecords, showTalents, type HubView } from './hub.ts';
-import { activeSlot, clearRun, deleteSlot, lastSettlement, lastSlot, openSlot, profile, readSlots, saveRun, updateProfile, type SlotRead } from './save.ts';
+import { activeSlot, clearRun, deleteSlot, lastSettlement, lastSlot, openSlot, profile, readSlots, saveRun, takeEarned, updateProfile, type SlotRead } from './save.ts';
 import { village, villageAfter } from './village.ts';
 
 const GOLD = 0xfff080;
@@ -128,6 +128,9 @@ export class CampaignScene extends Phaser.Scene implements HubView {
   private dialogParts: { destroy(): void }[] = [];
   /** The ending was told for this visit of the end screen. */
   private endingTold = false;
+  /** Achievement names waiting for their toast; one shows at a time. */
+  private toasts: string[] = [];
+  private toast: Phaser.GameObjects.Container | null = null;
   /** Side panel text, set by hovering nodes, faces and relics. */
   private info: Phaser.GameObjects.BitmapText | null = null;
   /** Pulsing reachable nodes; stopped before their icons are destroyed. */
@@ -149,6 +152,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     // The scene object is reused between visits.
     this.dialogParts = [];
     this.endingTold = false;
+    this.toast = null;
     this.hand = this.add.image(0, 0, 'icon-hand').setOrigin(1, 0.5).setDepth(OVERLAY_DEPTH + 10).setVisible(false);
     this.tweens.add({ targets: this.hand, x: '-=2', duration: 300, yoyo: true, repeat: -1 });
     const kb = this.input.keyboard!;
@@ -171,9 +175,37 @@ export class CampaignScene extends Phaser.Scene implements HubView {
   }
 
   override update(): void {
+    this.showToasts();
     const sel = this.menu?.lines[this.menu.index];
     this.hand.setVisible(!!sel);
     if (sel) this.hand.setPosition(sel.x - 3, sel.y + 4);
+  }
+
+  /** A banner per achievement earned, one after the other, over whatever is on screen. */
+  private showToasts(): void {
+    this.toasts.push(...takeEarned().map((a) => upper(a.name)));
+    const name = this.toasts[0];
+    if (this.toast || name === undefined) return;
+    this.toasts.shift();
+    const w = Math.max(160, name.length * 8 + 24);
+    const box = ff6Window(this, -w / 2, 0, w, 32, 'slotActive');
+    const head = this.add.bitmapText(0, 6, FONT, 'ACHIEVEMENT').setOrigin(0.5, 0).setTint(DIM);
+    const label = this.add.bitmapText(0, 18, FONT, name).setOrigin(0.5, 0).setTint(GOLD);
+    const toast = this.add.container(VIEW_W / 2, -34, [box, head, label]).setDepth(OVERLAY_DEPTH + 200);
+    this.toast = toast;
+    sfx(this, 'upgrade');
+    this.tweens.add({
+      targets: toast,
+      y: 4,
+      duration: 250,
+      ease: 'Back.easeOut',
+      hold: 2200,
+      yoyo: true,
+      onComplete: () => {
+        toast.destroy();
+        this.toast = null;
+      },
+    });
   }
 
   // ---- view plumbing --------------------------------------------------------

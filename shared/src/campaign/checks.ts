@@ -1,8 +1,10 @@
 import type { GameData } from '../sim/types.ts';
+import { allAchievements } from './achievements.ts';
 import { allCurses } from './curses.ts';
 import { allEvents, eventDef } from './events.ts';
 import { findNode } from './map.ts';
 import { pack } from './pack.ts';
+import { newProfile } from './profile.ts';
 import { allRelics } from './relics.ts';
 import { ACT_WAVES } from './rules.ts';
 import { chooseEvent, leaveEvent, newRun, type RunState } from './run.ts';
@@ -107,6 +109,18 @@ export function contentProblems(base: GameData): string[] {
       if (run.status !== 'map' && run.status !== 'reward') bad(`talent ${t.id}: the run starts in status ${run.status}`);
     } catch (e) {
       bad(`talent ${t.id}: ${String(e)}`);
+    }
+  }
+  unique('achievement', allAchievements().map((a) => a.id));
+  const fresh = newProfile('', 0);
+  for (const a of allAchievements()) {
+    loud(`achievement ${a.id}`, a.text);
+    if (a.name.length > 18) bad(`achievement ${a.id}: name longer than 18 characters`);
+    if (a.text.length > 38) bad(`achievement ${a.id}: text longer than 38 characters`);
+    try {
+      if (a.check(fresh) || a.check(fresh, newRun(base, 1, campaignBuilders(base)[0]!))) bad(`achievement ${a.id}: earned by a fresh slot`);
+    } catch (e) {
+      bad(`achievement ${a.id}: ${String(e)}`);
     }
   }
   const meta = p.meta;

@@ -1,3 +1,4 @@
+import type { AchievementDef } from './achievements.ts';
 import type { CurseDef } from './curses.ts';
 import type { EventDef } from './events.ts';
 import type { PackMeta } from './meta.ts';
@@ -24,6 +25,8 @@ export interface CampaignPack {
   events?: EventDef[];
   /** The scenes after act 1. */
   story?: PackStory;
+  /** Added to the base achievements. */
+  achievements?: AchievementDef[];
   /** What renown buys between runs. Without it every builder is open and there are no talents. */
   meta?: PackMeta;
   /** Full pack only: a string the demo build is searched for, so paid content can't slip into it. */
