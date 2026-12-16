@@ -1,3 +1,4 @@
+import { padContext } from '../ui/gamepad.ts';
 import Phaser from 'phaser';
 import { Client, type Room } from '@colyseus/sdk';
 import {
@@ -103,6 +104,7 @@ export class LobbyScene extends Phaser.Scene {
 
   create(): void {
     layoutCamera(this);
+    padContext('menu');
     addSky(this);
     this.chat = null;
     this.chatBox = null;

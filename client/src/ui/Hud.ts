@@ -30,6 +30,8 @@ export interface HudState {
   /** Unit under the mouse on the battlefield. */
   hoverUnit: number | null;
   slotMode: SlotMode;
+  /** Send and king tabs: the slot a controller points at (null without one). */
+  padSlot: number | null;
   sendPage: number;
   /** Online: humans ready for the wave; solo: null (ready starts the wave at once). */
   ready: { ready: number; humans: number; me: boolean } | null;
@@ -367,7 +369,7 @@ export class Hud {
           labelColor: k.ok || !k.costIcon ? 0xffffff : 0xff7070,
           iconCrop: SKILL_CROP,
         });
-        slot.setState(k.ok);
+        slot.setState(k.ok, i === s.padSlot);
         return;
       }
       if (send) {
@@ -383,7 +385,7 @@ export class Hud {
           labelColor: ok || locked ? 0xffffff : 0xff7070,
           badges: this.badges(g.data.units[merc.unit]!),
         });
-        slot.setState(ok);
+        slot.setState(ok, i === s.padSlot);
         return;
       }
       if (i === REROLL_SLOT && prophet) {

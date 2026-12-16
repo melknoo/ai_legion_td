@@ -12,6 +12,7 @@ import { facesetKey } from '../ui/Hud.ts';
 import { TextInput } from '../ui/TextInput.ts';
 import { howToPlay } from '../ui/howToPlay.ts';
 import { music } from '../audio/music.ts';
+import { padContext } from '../ui/gamepad.ts';
 import { OPTION_ITEMS, clickStep } from '../ui/options.ts';
 import { onKey } from '../ui/keys.ts';
 import { TOUCH } from '../ui/touch.ts';
@@ -98,6 +99,7 @@ export class TitleScene extends Phaser.Scene {
   create(): void {
     layoutCamera(this);
     music(this, 'title');
+    padContext('menu');
     this.name = readName();
     this.drawBackground();
     this.drawLogo();

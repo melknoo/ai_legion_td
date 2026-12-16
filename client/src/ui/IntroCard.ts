@@ -66,7 +66,7 @@ export class IntroCard {
       new TextButton(scene, x + W - 84, y + H - 21, 72, "LET'S GO", () => this.close()).setDepth(depth),
     );
     const kb = scene.input.keyboard;
-    const onKey = (e: KeyboardEvent) => (e.key === ' ' || e.key === 'Escape') && this.close();
+    const onKey = (e: KeyboardEvent) => (e.key === ' ' || e.key === 'Escape' || e.key === 'Enter') && this.close();
     kb?.on('keydown', onKey);
     this.parts.push({ destroy: () => kb?.off('keydown', onKey) });
   }

@@ -4,6 +4,7 @@ import { FONT } from '../scenes/BootScene.ts';
 import { refreshMusic } from '../audio/music.ts';
 import { cycleSpeed, gameSpeed, settings, updateSettings } from '../settings.ts';
 import { ff6Window } from './ff6Window.ts';
+import { dedupe } from './keys.ts';
 import { TextButton } from './TextButton.ts';
 import { setTipsEnabled, tipsEnabled } from './Tutorial.ts';
 
@@ -62,8 +63,9 @@ const W = 196;
 const ROW = 14;
 
 /**
- * In-game options window: click left or right of the middle between a line's arrows to step it; CLOSE (or O / Esc)
- * closes it. Returns a function that removes it.
+ * In-game options window: click left or right of the middle between a line's arrows to step it, or
+ * move with up/down and change with left/right/Enter; CLOSE (or O / Esc) closes it. Returns a
+ * function that removes it.
  */
 export function optionsWindow(scene: Phaser.Scene, cx: number, cy: number, onClose: () => void, onHelp?: () => void): () => void {
   const h = OPTION_ITEMS.length * ROW + 40 + (onHelp ? 20 : 0);
@@ -86,5 +88,19 @@ export function optionsWindow(scene: Phaser.Scene, cx: number, cy: number, onClo
   });
   if (onHelp) parts.push(new TextButton(scene, x + W / 2 - 52, y + h - 41, 104, 'HOW TO PLAY', onHelp).setDepth(depth));
   parts.push(new TextButton(scene, x + W / 2 - 32, y + h - 21, 64, 'CLOSE', onClose).setDepth(depth));
-  return () => parts.forEach((p) => p.destroy());
+  // Keys: a cursor line (gold) appears with the first arrow press.
+  let index = -1;
+  const mark = () => lines.forEach((l, j) => l.setTint(j === index ? 0xfff080 : 0xffffff).setText(OPTION_ITEMS[j]!.label()));
+  const onKey = dedupe((e: KeyboardEvent) => {
+    const n = OPTION_ITEMS.length;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') index = index < 0 ? 0 : (index + (e.key === 'ArrowUp' ? -1 : 1) + n) % n;
+    else if (index >= 0 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Enter')) OPTION_ITEMS[index]!.change(e.key === 'ArrowLeft' ? -1 : 1);
+    else return;
+    mark();
+  });
+  scene.input.keyboard?.on('keydown', onKey);
+  return () => {
+    scene.input.keyboard?.off('keydown', onKey);
+    parts.forEach((p) => p.destroy());
+  };
 }

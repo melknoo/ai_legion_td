@@ -11,6 +11,7 @@ import { LobbyScene } from './scenes/LobbyScene.ts';
 import { TitleScene } from './scenes/TitleScene.ts';
 import { UiScene } from './scenes/UiScene.ts';
 import { ShowcaseScene } from './showcase/ShowcaseScene.ts';
+import { installGamepad } from './ui/gamepad.ts';
 import { installTouchShell } from './ui/touch.ts';
 
 // The dev server has no /client-error next to the page; there the console is enough.
@@ -23,6 +24,7 @@ if (import.meta.env.PROD && !DESKTOP && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 installTouchShell();
+installGamepad();
 
 // Fill the window at the canvas aspect ratio; `image-rendering: pixelated` keeps the pixel art sharp
 // at fractional zooms (some pixels end up one screen pixel wider, which is hard to notice).

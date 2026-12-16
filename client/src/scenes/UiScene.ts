@@ -6,6 +6,7 @@ import { FIELD_H, FIELD_TOP, SHOWCASE, VIEW_H, VIEW_W, layoutCamera } from '../l
 import { ff6Window } from '../ui/ff6Window.ts';
 import { Hud, type HudActions, type HudState } from '../ui/Hud.ts';
 import { Minimap, type MinimapLink } from '../ui/Minimap.ts';
+import { dedupe } from '../ui/keys.ts';
 import { MiniButton } from '../ui/SlotButton.ts';
 import { TextButton } from '../ui/TextButton.ts';
 import { howToPlay } from '../ui/howToPlay.ts';
@@ -214,7 +215,19 @@ export class UiScene extends Phaser.Scene {
     const box = ff6Window(this, x, y, w, h).setDepth(depth);
     const title = this.add.bitmapText(VIEW_W / 2, y + 9, FONT, 'PAUSED').setOrigin(0.5, 0).setTint(0xfff080).setDepth(depth);
     const buttons = items.map((it, i) => new TextButton(this, x + 14, y + 25 + i * 21, w - 28, it.label, it.action, 18).setDepth(depth));
-    this.pauseMenu = [blocker, dim, box, title, ...buttons];
+    // Keys (and a controller): up/down move, Enter takes the marked line. Not while the options are open on top.
+    let index = 0;
+    const mark = () => buttons.forEach((b, i) => b.setActive(i === index));
+    mark();
+    const onKey = dedupe((e: KeyboardEvent) => {
+      if (this.optionsOpen || this.closeHelp) return;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') index = (index + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+      else if (e.key === 'Enter') return items[index]!.action();
+      else return;
+      mark();
+    });
+    this.input.keyboard?.on('keydown', onKey);
+    this.pauseMenu = [blocker, dim, box, title, ...buttons, { destroy: () => this.input.keyboard?.off('keydown', onKey) }];
     if (side) {
       const sx = x + w + 4;
       this.pauseMenu.push(

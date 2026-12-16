@@ -32,6 +32,7 @@ import { FieldMap, LANE_PX, MAP_GAP, type MapSlot } from '../render/fieldMap.ts'
 import { FX_SOUND, SHOT_SOUND, sfx } from '../audio/sfx.ts';
 import { clearRejoin } from '../net/rejoin.ts';
 import { music, type Track } from '../audio/music.ts';
+import { padContext, padUsed } from '../ui/gamepad.ts';
 import { saveRun } from '../campaign/save.ts';
 import { attackStyle } from '../render/attackStyle.ts';
 import { settings, cycleSpeed, gameSpeed } from '../settings.ts';
@@ -152,6 +153,10 @@ export class BattleScene extends Phaser.Scene {
   private selectedUnit: number | null = null;
   private hoverUnit: number | null = null;
   private hoverCell: { col: number; row: number } | null = null;
+  /** Grid cursor of the number pad or a controller (null while the mouse points). */
+  private padCell: { col: number; row: number } | null = null;
+  /** Command-card slot the controller points at in the send and king tabs. */
+  private padSlot = 0;
   /** Touch on the battlefield until release; `panned` once it moved far enough to be a swipe. */
   private touchStart: { x: number; y: number; panned: boolean } | null = null;
   private leaksAtWaveStart: number[] = [];
@@ -340,6 +345,7 @@ export class BattleScene extends Phaser.Scene {
         selectedUnit: this.selectedUnit,
         hoverUnit: this.hoverUnit,
         slotMode: this.mode,
+        padSlot: padUsed() && this.mode !== 'build' ? this.padSlot : null,
         sendPage: this.sendPage,
         ready: this.session.readyState(),
       }),
@@ -455,7 +461,10 @@ export class BattleScene extends Phaser.Scene {
     const pointer = this.input.activePointer;
     const world = pointer.wasTouch ? null : this.pointerWorld(pointer);
     this.hoverUnit = this.selectedBuild === null && world ? this.unitAt(world.x, world.y) : null;
-    if (!pointer.wasTouch) this.hoverCell = world ? this.cellAt(world.x, world.y) : null;
+    if (this.padCell) this.hoverCell = this.padCell;
+    else if (!pointer.wasTouch) this.hoverCell = world ? this.cellAt(world.x, world.y) : null;
+    // A controller steers the menus that lie over the battlefield, else the grid cursor.
+    padContext(this.paused || this.ui.optionsOpen || this.ui.keysCaptured || this.ui.introOpen || this.session.game.phase === 'over' ? 'menu' : 'battle');
     if (this.pendingSelect) {
       const placed = this.fighterAt(this.pendingSelect.col, this.pendingSelect.row);
       if (placed) this.selectedUnit = placed.id;
@@ -577,7 +586,7 @@ export class BattleScene extends Phaser.Scene {
   private setupInput(): void {
     const kb = this.input.keyboard!;
     // Hotkeys stay quiet while a chat line is typed.
-    const key = (event: string, fn: (e: KeyboardEvent) => void) => onKey(kb, event, (e) => !this.ui.keysCaptured && !this.paused && fn(e));
+    const key = (event: string, fn: (e: KeyboardEvent) => void) => onKey(kb, event, (e) => !this.ui.keysCaptured && !this.paused && !this.ui.optionsOpen && fn(e));
     // These also work in the pause menu.
     const anyKey = (event: string, fn: (e: KeyboardEvent) => void) => onKey(kb, event, (e) => !this.ui.keysCaptured && fn(e));
     this.cursors = kb.createCursorKeys();
@@ -629,10 +638,24 @@ export class BattleScene extends Phaser.Scene {
     key('keydown-J', () => this.upgradeKing('attack'));
     key('keydown-K', () => this.upgradeKing('regen'));
     key('keydown-G', () => this.upgradeFarm());
+    // Number pad or controller: a cursor on the build grid, and steps through the command card.
+    key('keydown-NUMPAD_FOUR', () => this.movePad(-1, 0));
+    key('keydown-NUMPAD_SIX', () => this.movePad(1, 0));
+    key('keydown-NUMPAD_EIGHT', () => this.movePad(0, -1));
+    key('keydown-NUMPAD_TWO', () => this.movePad(0, 1));
+    key('keydown-NUMPAD_FIVE', () => this.padAct());
+    key('keydown-PAGE_UP', () => this.stepSlot(-1));
+    key('keydown-PAGE_DOWN', () => this.stepSlot(1));
+    key('keydown-COMMA', () => this.stepTab(-1));
+    key('keydown-PERIOD', () => this.stepTab(1));
 
     this.input.mouse?.disableContextMenu();
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.pointerWorld(p) && this.wheel(dy));
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => p.wasTouch && this.touchDrag(p));
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      // The mouse takes over from the grid cursor.
+      this.padCell = null;
+      if (p.wasTouch) this.touchDrag(p);
+    });
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.paused) return;
       const w = this.pointerWorld(p);
@@ -649,6 +672,60 @@ export class BattleScene extends Phaser.Scene {
       const w = this.pointerWorld(p);
       if (p.wasTouch && start && !start.panned && w && !this.paused) this.touchTap(w);
     });
+  }
+
+  /** Moves the grid cursor (it starts in the middle of the grid) and shows the own lane. */
+  private movePad(dc: number, dr: number): void {
+    const at = this.padCell;
+    this.padCell = at
+      ? { col: Phaser.Math.Clamp(at.col + dc, 0, LANE.gridCols - 1), row: Phaser.Math.Clamp(at.row + dr, 0, LANE.gridRows - 1) }
+      : { col: Math.floor(LANE.gridCols / 2), row: Math.floor(LANE.gridRows / 2) };
+    if (this.viewArea !== this.me) this.setView(this.me);
+  }
+
+  /** The controller's main button: the marked slot in the send and king tabs, else the tile under the grid cursor. */
+  private padAct(): void {
+    if (this.session.game.phase === 'over') return;
+    if (this.mode !== 'build') return this.slotKey(this.padSlot);
+    if (!this.padCell) return this.movePad(0, 0);
+    const lane = this.map.slot(this.me);
+    const { col, row } = this.padCell;
+    // Like a click on the tile's middle; the slot stays armed for the next tile.
+    this.fieldClick({ x: lane.x + (LANE.gridX + (col + 0.5) * CELL) * SCALE, y: lane.y + (row + 0.5) * CELL * SCALE }, true);
+  }
+
+  /** Slots of the command card a controller can point at in the current tab. */
+  private padSlots(): number[] {
+    if (this.mode === 'king') return Object.keys(KING_SLOTS).map(Number);
+    if (this.mode === 'send') return this.sends().slice(this.sendPage * SEND_PAGE_SIZE, (this.sendPage + 1) * SEND_PAGE_SIZE).map((_, i) => i);
+    return this.fighters().map((_, i) => i);
+  }
+
+  /** Next or previous slot of the command card: arms that fighter in the build tab, marks the slot in the others. */
+  private stepSlot(step: number): void {
+    const slots = this.padSlots();
+    if (!slots.length) return;
+    if (this.mode !== 'build') {
+      const at = slots.indexOf(this.padSlot);
+      this.padSlot = slots[(Math.max(at, step > 0 ? -1 : 0) + step + slots.length) % slots.length]!;
+      return;
+    }
+    if (this.session.game.phase !== 'build') return this.ui.floatText('BUILD AFTER WAVE', 0xff6060);
+    const at = this.selectedBuild === null ? (step > 0 ? -1 : 0) : this.selectedBuild;
+    this.selectedBuild = (at + step + slots.length) % slots.length;
+    this.selectedUnit = null;
+    if (!this.padCell) this.movePad(0, 0);
+    else if (this.viewArea !== this.me) this.setView(this.me);
+  }
+
+  /** Next or previous tab of the command card (the ones this game has). */
+  private stepTab(step: number): void {
+    const game = this.session.game;
+    const tabs: SlotMode[] = ['build', ...(game.pve ? [] : (['send'] as const)), ...(game.campaign?.watch ? [] : (['king'] as const))];
+    const next = tabs[(tabs.indexOf(this.mode) + step + tabs.length) % tabs.length]!;
+    if (next === this.mode) return;
+    this.setSlotMode(next);
+    this.padSlot = this.padSlots()[0] ?? 0;
   }
 
   /** Click or tap on the battlefield: select an own fighter, place the armed one, or pick any unit. */
@@ -1445,6 +1522,8 @@ export class BattleScene extends Phaser.Scene {
     const x0 = gridX(mine);
     const y0 = mine.y;
     const { col, row } = this.hoverCell;
+    // The grid cursor shows on every tile, also an empty one with nothing armed.
+    if (this.padCell) g.lineStyle(1, 0xffffff, 0.9).strokeRect(x0 + col * cs, y0 + row * cs, cs, cs);
     const unit = this.selectedBuild !== null ? this.fighters()[this.selectedBuild] : undefined;
     if (!unit) {
       if (this.fighterAt(col, row)) g.fillStyle(0xffffff, 0.2).fillRect(x0 + col * cs, y0 + row * cs, cs, cs);

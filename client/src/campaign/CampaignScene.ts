@@ -56,6 +56,7 @@ import {
   type ShopOffer,
 } from '@legion/shared';
 import { music } from '../audio/music.ts';
+import { padContext } from '../ui/gamepad.ts';
 import { sfx } from '../audio/sfx.ts';
 import { builderPortrait } from '../assets/manifest.ts';
 import { VIEW_H, VIEW_W, layoutCamera } from '../layout.ts';
@@ -147,6 +148,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
 
   create(): void {
     layoutCamera(this);
+    padContext('menu');
     addSky(this);
     this.parts = [];
     this.pulses = [];
