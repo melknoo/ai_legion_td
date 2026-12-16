@@ -1,6 +1,7 @@
 **/node_modules
 **/dist
 reference
+full
 tools
 docs
 .git

@@ -5,8 +5,6 @@ import { applyRelics } from './relics.ts';
 export const ROSTER_CAP = 10;
 /** Waves per act; the last one is the act boss. */
 export const ACT_WAVES = 10;
-/** Acts in a full run (M1 ships act 1 only). */
-export const ACTS = 1;
 /** Tier window of drafted fighters per act; elites and bosses offer one tier higher. */
 export const DRAFT_TIERS: Record<number, [number, number]> = { 1: [1, 3], 2: [2, 5], 3: [4, 6] };
 export const DRAFT_OPTIONS = 3;

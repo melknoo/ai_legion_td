@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { DESKTOP } from './desktop.ts';
 import { installErrorReporting } from './errorReport.ts';
 import { CANVAS_H, CANVAS_W } from './layout.ts';
+// First: registers the full campaign's content before any run is created or loaded.
+import './campaign/pack.ts';
 import { CampaignScene } from './campaign/CampaignScene.ts';
 import { BattleScene } from './scenes/BattleScene.ts';
 import { BootScene } from './scenes/BootScene.ts';

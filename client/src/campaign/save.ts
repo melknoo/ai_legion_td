@@ -1,48 +1,167 @@
-import { parseRun, type RunState } from '@legion/shared';
+import { SLOTS, legacyProfile, newProfile, parseProfile, withRun, type Profile, type RunState } from '@legion/shared';
+import { desktop } from '../desktop.ts';
 
 /**
- * The campaign's autosave: one run in localStorage (also persists in the desktop app, whose origin
- * is fixed). Saved on every run change and when a node starts, so a reload resumes at the node start.
- * Profile slots (M2) will replace this single key.
+ * Campaign saves: three profile slots, each with its progress and at most one run in progress.
+ * The browser keeps them in localStorage; the desktop app in files next to its settings
+ * (`saves/slot-N.json` in the user data folder, which a store's cloud sync can pick up).
+ * Everything is written at once on every change, so a reload resumes at the node's start.
  */
-const KEY = 'legion.campaign.run';
-const CLEARED = 'legion.campaign.watch.cleared';
-
-export function watchCleared(): boolean {
-  try {
-    return localStorage.getItem(CLEARED) === '1';
-  } catch {
-    return false;
-  }
+interface Backend {
+  read(slot: number): string | null;
+  write(slot: number, json: string): void;
+  remove(slot: number): void;
 }
 
-export type SaveRead = { run: RunState } | { run: null; broken: boolean };
+const slotKey = (slot: number) => `legion.campaign.slot.${slot}`;
+/** Slot opened last; the slot screen points at it. */
+const LAST = 'legion.campaign.lastSlot';
+/** The single autosave of builds before the slots. */
+const LEGACY_RUN = 'legion.campaign.run';
+const LEGACY_CLEARED = 'legion.campaign.watch.cleared';
 
-export function loadRun(): SaveRead {
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(KEY);
-  } catch {
-    return { run: null, broken: false };
-  }
-  if (raw === null) return { run: null, broken: false };
-  const run = parseRun(raw);
-  return run ? { run } : { run: null, broken: true };
+const local = {
+  get(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, value: string): void {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Storage full or blocked: the game goes on, it just won't survive a reload.
+    }
+  },
+  remove(key: string): void {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Nothing to do.
+    }
+  },
+};
+
+const browserBackend: Backend = {
+  read: (slot) => local.get(slotKey(slot)),
+  write: (slot, json) => local.set(slotKey(slot), json),
+  remove: (slot) => local.remove(slotKey(slot)),
+};
+
+/** Files are read once at start (the bridge answers synchronously); writes go out as they happen. */
+function fileBackend(saves: NonNullable<NonNullable<typeof desktop>['saves']>): Backend {
+  const cache = new Map<number, string | null>();
+  saves.readAll().forEach((text, i) => cache.set(i + 1, typeof text === 'string' ? text : null));
+  return {
+    read: (slot) => cache.get(slot) ?? null,
+    write: (slot, json) => {
+      cache.set(slot, json);
+      saves.write(slot, json);
+    },
+    remove: (slot) => {
+      cache.set(slot, null);
+      saves.remove(slot);
+    },
+  };
 }
 
+let backend: Backend | null = null;
+
+function store(): Backend {
+  if (!backend) {
+    backend = desktop?.saves ? fileBackend(desktop.saves) : browserBackend;
+    migrateLegacy(backend);
+  }
+  return backend;
+}
+
+/** Moves the old single autosave into slot 1 (only when no slot exists yet and it can be read). */
+function migrateLegacy(b: Backend): void {
+  const run = local.get(LEGACY_RUN);
+  const cleared = local.get(LEGACY_CLEARED) === '1';
+  if (run === null && !cleared) return;
+  for (let slot = 1; slot <= SLOTS; slot++) if (b.read(slot) !== null) return;
+  const profile = legacyProfile(run, cleared, Date.now());
+  if (!profile) return;
+  b.write(1, JSON.stringify(profile));
+  local.remove(LEGACY_RUN);
+  local.remove(LEGACY_CLEARED);
+}
+
+export type SlotRead =
+  | { state: 'empty' }
+  /** Unreadable: shown as damaged, never opened or overwritten; the player may delete it. */
+  | { state: 'damaged' }
+  | { state: 'ok'; profile: Profile; lostRun: boolean };
+
+export function readSlot(slot: number): SlotRead {
+  const raw = store().read(slot);
+  if (raw === null) return { state: 'empty' };
+  const read = parseProfile(raw);
+  return read.profile ? { state: 'ok', profile: read.profile, lostRun: read.lostRun } : { state: 'damaged' };
+}
+
+export function readSlots(): SlotRead[] {
+  return Array.from({ length: SLOTS }, (_, i) => readSlot(i + 1));
+}
+
+export function lastSlot(): number {
+  const n = Number(local.get(LAST));
+  return n >= 1 && n <= SLOTS ? n : 1;
+}
+
+let active: { slot: number; profile: Profile; since: number } | null = null;
+
+/** Longest stretch between two saves that counts as played (an open pause menu isn't play). */
+const MAX_PLAY_GAP_S = 300;
+
+/** Opens a slot for play, creating its profile when empty. Null for a damaged slot. */
+export function openSlot(slot: number): Profile | null {
+  if (!Number.isInteger(slot) || slot < 1 || slot > SLOTS) return null;
+  const read = readSlot(slot);
+  if (read.state === 'damaged') return null;
+  const profile = read.state === 'ok' ? read.profile : newProfile('', Date.now());
+  active = { slot, profile, since: Date.now() };
+  local.set(LAST, String(slot));
+  if (read.state === 'empty') write();
+  return profile;
+}
+
+function write(): void {
+  if (!active) return;
+  const now = Date.now();
+  active.profile = { ...active.profile, playtime: active.profile.playtime + Math.min(MAX_PLAY_GAP_S, Math.max(0, Math.round((now - active.since) / 1000))) };
+  active.since = now;
+  store().write(active.slot, JSON.stringify(active.profile));
+}
+
+/** The open slot's profile (null before a slot was opened). */
+export function profile(): Profile | null {
+  return active?.profile ?? null;
+}
+
+export function activeSlot(): number | null {
+  return active?.slot ?? null;
+}
+
+/** Stores the run in the open slot. Without one (a dev start), the slot used last is opened. */
 export function saveRun(run: RunState): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(run));
-    if (run.watch && run.status === 'won') localStorage.setItem(CLEARED, '1');
-  } catch {
-    // Storage full or blocked: the run goes on, it just won't survive a reload.
-  }
+  if (!active && !openSlot(lastSlot())) return;
+  active!.profile = withRun(active!.profile, run);
+  write();
 }
 
+/** The run is over or abandoned: nothing left to continue. */
 export function clearRun(): void {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    // Nothing to do.
-  }
+  if (!active) return;
+  active.profile = withRun(active.profile, undefined);
+  write();
+}
+
+export function deleteSlot(slot: number): void {
+  if (!Number.isInteger(slot) || slot < 1 || slot > SLOTS) return;
+  store().remove(slot);
+  if (active?.slot === slot) active = null;
 }

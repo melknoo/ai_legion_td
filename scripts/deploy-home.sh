@@ -14,7 +14,7 @@ npm test --silent
 
 echo "== upload"
 # Unpack into a fresh folder so files deleted here vanish there too; the tunnel token stays.
-tar --exclude=node_modules --exclude=dist --exclude=reference --exclude=.git \
+tar --exclude=node_modules --exclude=dist --exclude=reference --exclude=full --exclude=.git \
   --exclude='.env' --exclude='*.log' -czf - . 2>/dev/null \
   | ssh "$HOST" "rm -rf ~/$DIR.new && mkdir ~/$DIR.new && tar -xzf - -C ~/$DIR.new 2>/dev/null \
       && cp ~/$DIR/deploy/home/.env ~/$DIR.new/deploy/home/.env \

@@ -56,12 +56,46 @@ function clipSink(): Plugin {
   };
 }
 
+/** The full game's content pack: outside this repo (gitignored `full/`), see `shared/src/campaign/pack.ts`. */
+const FULL_ENTRY = fileURLToPath(new URL('../full/index.ts', import.meta.url));
+const DEMO_ENTRY = fileURLToPath(new URL('./src/campaign/noFull.ts', import.meta.url));
+/** What the full pack carries in its `mark`. Split here so this file never matches a search for it. */
+const FULL_MARK = ['LEGION', 'FULL', 'CONTENT'].join('-');
+
+/**
+ * Builds with the full campaign: the desktop app, or any build with FULL=1 (a dev server to play
+ * it in the browser). DEMO=1 forces the demo, e.g. for a desktop demo. The public web build never
+ * sets FULL, and its Docker image has no `full/` folder to begin with.
+ */
+function wantsFull(mode: string): boolean {
+  if (process.env.DEMO === '1' || !fs.existsSync(FULL_ENTRY)) return false;
+  return mode === 'desktop' || process.env.FULL === '1';
+}
+
+/** Fails a demo build that contains full-game content after all (a stray import past the alias). */
+function demoGuard(): Plugin {
+  return {
+    name: 'demo-guard',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      for (const [name, chunk] of Object.entries(bundle)) {
+        const text = chunk.type === 'chunk' ? chunk.code : typeof chunk.source === 'string' ? chunk.source : '';
+        if (text.includes(FULL_MARK)) this.error(`demo build contains full-game content (${name})`);
+      }
+    },
+  };
+}
+
 const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
-export default defineConfig({
-  // Shown on the title screen, so feedback can name the build.
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
-  // Listen on the LAN too, so friends can join a local game server.
-  server: { port: 5173, host: true },
-  plugins: [swVersion(), clipSink()],
+export default defineConfig(({ mode }) => {
+  const full = wantsFull(mode);
+  return {
+    // Shown on the title screen, so feedback can name the build.
+    define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+    resolve: { alias: { '@legion/full': full ? FULL_ENTRY : DEMO_ENTRY } },
+    // Listen on the LAN too, so friends can join a local game server.
+    server: { port: 5173, host: true },
+    plugins: [swVersion(), clipSink(), ...(full ? [] : [demoGuard()])],
+  };
 });

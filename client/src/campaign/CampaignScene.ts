@@ -13,6 +13,7 @@ import {
   runData,
   SHOP_HEAL,
   SKIP_LUMBER,
+  SLOTS,
   campaignBuilders,
   chooseReward,
   currentNode,
@@ -23,6 +24,7 @@ import {
   leaveShop,
   newRun,
   nodeWaves,
+  ongoingRun,
   reachable,
   rest,
   shopBuy,
@@ -41,14 +43,14 @@ import { onKey } from '../ui/keys.ts';
 import { TextButton } from '../ui/TextButton.ts';
 import { TOUCH, bindPress } from '../ui/touch.ts';
 import { ARMOR_INFO, ATTACK_INFO } from '../ui/typeInfo.ts';
-import { clearRun, loadRun, saveRun, watchCleared } from './save.ts';
+import { clearRun, deleteSlot, lastSlot, openSlot, profile, readSlots, saveRun, type SlotRead } from './save.ts';
 import { village } from './village.ts';
 
 const GOLD = 0xfff080;
 const DIM = 0xc0c8f0;
 const BAD = 0xff7070;
 const OVERLAY_DEPTH = 1000;
-const KEYS = ['LEFT', 'RIGHT', 'UP', 'DOWN', 'ENTER', 'SPACE', 'ESC', 'ONE', 'TWO', 'THREE', 'FOUR', 'S'] as const;
+const KEYS = ['LEFT', 'RIGHT', 'UP', 'DOWN', 'ENTER', 'SPACE', 'ESC', 'ONE', 'TWO', 'THREE', 'FOUR', 'S', 'DELETE'] as const;
 type Key = (typeof KEYS)[number];
 
 /** Map window and node layout (layout pixels). */
@@ -81,10 +83,12 @@ function wrap(text: string, width: number): string[] {
 }
 
 const upper = (s: string, max = 99) => s.toUpperCase().slice(0, max);
+/** Seconds as `3H 05M` / `12M`. */
+const playtime = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}H ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}M` : `${Math.floor(s / 60)}M`);
 const builderOf = (fighter: string) => Object.values(D.builders).find((b) => !b.random && b.fighters.includes(fighter));
 
 /**
- * The campaign between battles: start (continue / new run), builder choice, the act map, and the
+ * The campaign between battles: save slots, start (continue / new run), builder choice, the act map, and the
  * reward, shop, rest and end overlays. Every run change is saved at once; battles run in BattleScene
  * and come back here with the updated run.
  */
@@ -101,6 +105,10 @@ export class CampaignScene extends Phaser.Scene {
   private focus = 0;
   /** Reward/shop/rest cards: which one the keyboard points at. */
   private cardFocus = 0;
+  /** Slot screen: which slot the keyboard points at. */
+  private slotFocus = lastSlot() - 1;
+  /** The opened slot held a run from a build this one can't read (said once on the start screen). */
+  private lostRun = false;
   /** Side panel text, set by hovering nodes, faces and relics. */
   private info: Phaser.GameObjects.BitmapText | null = null;
   /** Pulsing reachable nodes; stopped before their icons are destroyed. */
@@ -131,9 +139,13 @@ export class CampaignScene extends Phaser.Scene {
     const builder = params.get('builder');
     if (!devStartUsed && builder && this.builders.includes(builder)) {
       devStartUsed = true;
+      // Into the slot used last, or the first one that opens.
+      [lastSlot(), ...Array.from({ length: SLOTS }, (_, i) => i + 1)].some((slot) => openSlot(slot));
       return this.startRun(builder, Number(params.get('seed')) || undefined);
     }
-    this.showStart();
+    // Back from the title with a slot still open: straight to its start screen.
+    if (profile()) this.showStart();
+    else this.showSlots();
   }
 
   override update(): void {
@@ -199,16 +211,97 @@ export class CampaignScene extends Phaser.Scene {
     this.scene.start('title');
   }
 
+  // ---- save slots ---------------------------------------------------------------
+
+  private slotSummary(read: SlotRead): [string, string] {
+    if (read.state === 'empty') return ['NEW GAME', ''];
+    if (read.state === 'damaged') return ['DAMAGED SAVE', 'DELETE IT TO REUSE THE SLOT'];
+    const p = read.profile;
+    const run = ongoingRun(p);
+    const where = run
+      ? run.watch
+        ? `THE LAST WATCH, WAVE ${run.wave}`
+        : `${upper(D.builders[run.builder]?.name ?? '?')}, ACT ${run.act}, WAVE ${run.wave}`
+      : p.meta.watch.cleared
+        ? 'NO RUN IN PROGRESS'
+        : 'THE LAST WATCH AWAITS';
+    const wins = p.meta.stats.wins ? `   ${p.meta.stats.wins} WINS` : '';
+    return [where, `PLAYED ${playtime(p.playtime)}${wins}`];
+  }
+
+  /** Three profiles, each with its own progress and run. */
+  private showSlots(): void {
+    this.clear();
+    this.keep(village(this));
+    this.text(240, 10, 'CAMPAIGN   /   CHOOSE A SAVE', DIM).setOrigin(0.5, 0);
+    const slots = readSlots();
+    const x = 60;
+    const w = 360;
+    const h = 36;
+    const y0 = 124;
+    const frames = slots.map((read, i) => {
+      const y = y0 + i * (h + 4);
+      const frame = this.keep(this.add.image(x, y, panelTexture(this, w, h, 'slot')).setOrigin(0, 0).setInteractive({ useHandCursor: true }));
+      const [line, detail] = this.slotSummary(read);
+      this.text(x + 10, y + 7, `SLOT ${i + 1}`, GOLD);
+      // 30 characters fit beside the delete button.
+      this.text(x + 70, y + 7, upper(line, 30), read.state === 'damaged' ? BAD : 0xffffff);
+      this.text(x + 70, y + 20, detail, DIM);
+      bindPress(frame, { onClick: () => this.pickSlot(i + 1, read), onHover: (over) => over && focus(i) });
+      if (read.state !== 'empty') this.button(x + w - 46, y + 10, 38, 'DEL', () => this.confirmDelete(i + 1));
+      return frame;
+    });
+    const focus = (i: number) => {
+      this.slotFocus = (i + SLOTS) % SLOTS;
+      frames.forEach((f, j) => f.setTexture(panelTexture(this, w, h, j === this.slotFocus ? 'slotHover' : 'slot')));
+    };
+    focus(this.slotFocus);
+    this.button(x, y0 + SLOTS * (h + 4) + 2, 80, 'BACK', () => this.toTitle());
+    if (!TOUCH) this.text(x + w, y0 + SLOTS * (h + 4) + 7, 'ENTER: PLAY   DEL: DELETE', DIM).setOrigin(1, 0);
+    this.keys.UP = () => focus(this.slotFocus - 1);
+    this.keys.DOWN = () => focus(this.slotFocus + 1);
+    this.keys.ENTER = this.keys.SPACE = () => this.pickSlot(this.slotFocus + 1, slots[this.slotFocus]!);
+    this.keys.DELETE = () => slots[this.slotFocus]!.state !== 'empty' && this.confirmDelete(this.slotFocus + 1);
+    this.keys.ESC = () => this.toTitle();
+  }
+
+  private pickSlot(slot: number, read: SlotRead): void {
+    if (read.state === 'damaged' || !openSlot(slot)) return sfx(this, 'error');
+    sfx(this, 'click');
+    this.lostRun = read.state === 'ok' && read.lostRun;
+    this.showStart();
+  }
+
+  /** Deleting is for good: ask first, with the safe answer under the cursor. */
+  private confirmDelete(slot: number): void {
+    this.clear();
+    this.keep(this.add.bitmapText(VIEW_W / 2, 90, FONT, `DELETE SLOT ${slot}?`).setOrigin(0.5).setScale(2).setTint(BAD));
+    this.keep(this.add.bitmapText(VIEW_W / 2, 112, FONT, 'ITS PROGRESS AND ITS RUN ARE LOST FOR GOOD.').setOrigin(0.5).setTint(DIM));
+    this.listMenu(140, 130, 200, [
+      { label: 'KEEP IT', action: () => this.showSlots() },
+      {
+        label: 'DELETE',
+        action: () => {
+          deleteSlot(slot);
+          sfx(this, 'sell');
+          this.showSlots();
+        },
+      },
+    ]);
+    this.keys.ESC = () => this.showSlots();
+  }
+
   // ---- start and builder choice ---------------------------------------------
 
   private showStart(): void {
+    const p = profile();
+    if (!p) return this.showSlots();
     this.clear();
     this.keep(village(this));
     this.text(240, 10, 'CAMPAIGN   /   CHAPTER I', DIM).setOrigin(0.5, 0);
     this.text(240, 136, 'THE LAST WATCH', GOLD).setOrigin(0.5, 0).setScale(2);
-    const saved = loadRun();
     const items: MenuItem[] = [];
-    const ongoing = saved.run && saved.run.status !== 'won' && saved.run.status !== 'lost' ? saved.run : null;
+    const ongoing = ongoingRun(p);
     if (ongoing) {
       const node = currentNode(ongoing);
       const where = node ? `ROW ${node.row}` : 'START';
@@ -217,13 +310,15 @@ export class CampaignScene extends Phaser.Scene {
     }
     const start = (action: () => void) => ongoing ? this.confirmNewRun(action) : action();
     items.push({ label: 'START THE LAST WATCH', action: () => start(() => this.startWatch()) });
-    if (watchCleared() || saved.run?.status === 'won' || (saved.run && !saved.run.watch)) {
+    // Players who started a free run before the prologue existed keep that way in.
+    if (p.meta.watch.cleared || (p.run && !p.run.watch)) {
       items.push({ label: 'FREE RUN / CHOOSE BUILDER', action: () => start(() => this.showBuilders()) });
     }
+    items.push({ label: 'CHANGE SAVE', action: () => this.showSlots() });
     items.push({ label: 'BACK', action: () => this.toTitle() });
     this.listMenu(96, 164, 288, items);
-    if (!saved.run && 'broken' in saved && saved.broken) this.text(80, 236, 'THE OLD SAVE CAN NOT BE READ.\nA NEW RUN REPLACES IT.', BAD);
-    this.keys.ESC = () => this.toTitle();
+    if (this.lostRun) this.text(40, 254, 'THE OLD RUN CAN NOT BE READ. A NEW RUN REPLACES IT.', BAD);
+    this.keys.ESC = () => this.showSlots();
   }
 
   /** A new run replaces the saved one for good: ask first. */

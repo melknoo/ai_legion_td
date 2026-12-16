@@ -1,6 +1,7 @@
 node_modules/
 dist/
 reference/
+full/
 .env
 *.log
 media/

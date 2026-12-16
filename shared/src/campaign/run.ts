@@ -4,9 +4,9 @@ import type { GameData } from '../sim/types.ts';
 import { watchData, watchMap, type WatchState } from './watch.ts';
 import { draftOptions, starterOptions } from './draft.ts';
 import { AFFIXES, findNode, generateAct, isFight, type ActMap, type MapNode } from './map.ts';
+import { pack } from './pack.ts';
 import { PIGGY_BANK, PIGGY_MAX, PIGGY_RATE, RELICS, TIN_CROWN, TIN_CROWN_HP, relicOptions } from './relics.ts';
 import {
-  ACTS,
   ACT_WAVES,
   DRAFT_TIERS,
   PRICES,
@@ -250,7 +250,7 @@ export function finishBattle(run: RunState, base: GameData, result: BattleResult
   if (next.relics.includes(PIGGY_BANK)) {
     for (const p of next.army.players) p.gold += Math.min(PIGGY_MAX, Math.floor(p.gold * PIGGY_RATE));
   }
-  if (node.kind === 'boss' && next.act >= ACTS) {
+  if (node.kind === 'boss' && next.act >= pack().acts) {
     next.status = 'won';
     return next;
   }

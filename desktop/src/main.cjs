@@ -11,6 +11,10 @@ const HOST = 'legion';
 const ORIGIN = `${SCHEME}://${HOST}`;
 const APP_DIR = path.join(__dirname, '..', 'app');
 const WINDOW_FILE = () => path.join(app.getPath('userData'), 'window.json');
+// Campaign saves: one JSON file per slot. A folder of plain files is what a store's cloud sync wants.
+const SAVE_DIR = () => path.join(app.getPath('userData'), 'saves');
+const SAVE_SLOTS = 3;
+const MAX_SAVE_CHARS = 2 * 1024 * 1024;
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -45,6 +49,58 @@ function saveWindowState(win) {
   } catch {
     // Not worth bothering the player; the next start uses the defaults.
   }
+}
+
+const saveFile = (slot) => path.join(SAVE_DIR(), `slot-${slot}.json`);
+const validSlot = (slot) => Number.isInteger(slot) && slot >= 1 && slot <= SAVE_SLOTS;
+/** Only the game's own page may touch the saves. */
+const fromApp = (event) => (event.senderFrame?.url ?? '').startsWith(`${ORIGIN}/`);
+
+/** A slot's text; the backup when the file itself is missing (a crash between the two renames). */
+function readSave(slot) {
+  for (const file of [saveFile(slot), `${saveFile(slot)}.bak`]) {
+    try {
+      return fs.readFileSync(file, 'utf8');
+    } catch {
+      // Try the backup, then report an empty slot.
+    }
+  }
+  return null;
+}
+
+/** Writes beside the file and swaps it in, so a crash never leaves half a save; the last one stays as .bak. */
+function writeSave(slot, json) {
+  const file = saveFile(slot);
+  try {
+    fs.mkdirSync(SAVE_DIR(), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, json);
+    if (fs.existsSync(file)) fs.renameSync(file, `${file}.bak`);
+    fs.renameSync(`${file}.tmp`, file);
+  } catch (err) {
+    console.error('save failed', err);
+  }
+}
+
+function removeSave(slot) {
+  for (const file of [saveFile(slot), `${saveFile(slot)}.bak`, `${saveFile(slot)}.tmp`]) {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch (err) {
+      console.error('delete failed', err);
+    }
+  }
+}
+
+function handleSaves() {
+  ipcMain.on('saves-read', (event) => {
+    event.returnValue = fromApp(event) ? Array.from({ length: SAVE_SLOTS }, (_, i) => readSave(i + 1)) : [];
+  });
+  ipcMain.on('saves-write', (event, slot, json) => {
+    if (fromApp(event) && validSlot(slot) && typeof json === 'string' && json.length <= MAX_SAVE_CHARS) writeSave(slot, json);
+  });
+  ipcMain.on('saves-remove', (event, slot) => {
+    if (fromApp(event) && validSlot(slot)) removeSave(slot);
+  });
 }
 
 /** Serves app://legion/<path> from APP_DIR; anything outside it is a 404. */
@@ -129,6 +185,7 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on('get-fullscreen', (event) => {
     event.returnValue = !!BrowserWindow.fromWebContents(event.sender)?.isFullScreen();
   });
+  handleSaves();
   app.whenReady().then(() => {
     serveApp();
     createWindow();

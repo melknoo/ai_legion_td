@@ -14,4 +14,10 @@ contextBridge.exposeInMainWorld('legionDesktop', {
     fullscreen = !!on;
     ipcRenderer.send('set-fullscreen', !!on);
   },
+  // Campaign saves: files in the user data folder (see main.cjs), read by client/src/campaign/save.ts.
+  saves: {
+    readAll: () => ipcRenderer.sendSync('saves-read'),
+    write: (slot, json) => ipcRenderer.send('saves-write', slot, json),
+    remove: (slot) => ipcRenderer.send('saves-remove', slot),
+  },
 });
