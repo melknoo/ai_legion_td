@@ -4,6 +4,9 @@ import { OFFICIAL_SERVER } from './net/server.ts';
 /** Where players report bugs and ideas: the Legion Pixel Discord server (an invite that never expires). */
 export const FEEDBACK_URL = 'https://discord.gg/UXxjjqBTjC';
 
+/** Where the demo points for the full game: the itch.io page until there is a store page. */
+export const STORE_URL = 'https://melleeee.itch.io/legion-pixel';
+
 /** Imprint and privacy notice: a static page next to the game (the desktop app opens the hosted one). */
 export const LEGAL_URL = DESKTOP ? `${OFFICIAL_SERVER}/legal.html` : '/legal.html';
 

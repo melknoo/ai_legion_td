@@ -2,7 +2,7 @@ import type Phaser from 'phaser';
 import { desktop } from '../desktop.ts';
 import { FONT } from '../scenes/BootScene.ts';
 import { refreshMusic } from '../audio/music.ts';
-import { settings, updateSettings } from '../settings.ts';
+import { cycleSpeed, gameSpeed, settings, updateSettings } from '../settings.ts';
 import { ff6Window } from './ff6Window.ts';
 import { TextButton } from './TextButton.ts';
 import { setTipsEnabled, tipsEnabled } from './Tutorial.ts';
@@ -48,6 +48,8 @@ export const OPTION_ITEMS: OptionItem[] = [
       refreshMusic();
     },
   },
+  // Solo and campaign games; online games run at the server's pace.
+  { label: () => `GAME SPEED   < X${gameSpeed()} >`, change: (step) => void cycleSpeed(step) },
   { label: () => `SCREEN SHAKE < ${onOff(settings().shake)} >`, change: () => updateSettings({ shake: !settings().shake }) },
   { label: () => `TIPS         < ${onOff(tipsEnabled())} >`, change: () => setTipsEnabled(!tipsEnabled()) },
   // Desktop app only: the browser has its own fullscreen (F11) and the PWA opens fullscreen anyway.

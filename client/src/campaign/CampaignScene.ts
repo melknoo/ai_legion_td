@@ -59,6 +59,7 @@ import { music } from '../audio/music.ts';
 import { sfx } from '../audio/sfx.ts';
 import { builderPortrait } from '../assets/manifest.ts';
 import { VIEW_H, VIEW_W, layoutCamera } from '../layout.ts';
+import { STORE_URL, openLink } from '../links.ts';
 import { FONT } from '../scenes/BootScene.ts';
 import { addSky } from '../scenes/TitleScene.ts';
 import { ff6Window, panelTexture } from '../ui/ff6Window.ts';
@@ -1158,8 +1159,11 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     ];
     this.window(80, 72, 320, lines.length * 11 + 22);
     this.text(96, 83, lines.join('\n'));
-    this.button(VIEW_W / 2 - 110, 232, 100, 'NEW RUN', () => this.showBuilders());
-    this.button(VIEW_W / 2 + 10, 232, 100, 'MENU', () => this.toTitle());
+    // The demo ends where the road goes on: one more button leads to the full game.
+    const more = demo && won;
+    if (more) this.button(VIEW_W / 2 - 170, 240, 120, 'THE FULL GAME', () => openLink(STORE_URL)).setActive(true);
+    this.button(VIEW_W / 2 - (more ? 40 : 110), 240, 100, 'NEW RUN', () => this.showBuilders());
+    this.button(VIEW_W / 2 + (more ? 70 : 10), 240, 100, 'MENU', () => this.toTitle());
     this.keys.ENTER = this.keys.SPACE = () => this.showBuilders();
     this.keys.ESC = () => this.toTitle();
     if (!this.endingTold) {

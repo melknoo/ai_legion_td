@@ -11,6 +11,8 @@ interface DesktopBridge {
   /** Window state, kept current by the main process (F11 / Alt+Enter toggle it too). */
   isFullscreen(): boolean;
   setFullscreen(on: boolean): void;
+  /** Closes the app (missing in shells older than the title's QUIT). */
+  quit?(): void;
   /** Store builds only: reports an achievement to the store. */
   unlockAchievement?(id: string): void;
   /** Campaign save files, one per slot (1-based). Missing in shells older than the slots. */

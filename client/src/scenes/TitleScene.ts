@@ -17,7 +17,21 @@ import { onKey } from '../ui/keys.ts';
 import { TOUCH } from '../ui/touch.ts';
 import { FONT } from './BootScene.ts';
 
-type Panel = 'main' | 'solo' | 'create' | 'title' | 'join' | 'code' | 'name' | 'options' | 'server';
+type Panel = 'main' | 'solo' | 'create' | 'title' | 'join' | 'code' | 'name' | 'options' | 'server' | 'credits';
+
+/** Shown under CREDITS. Lines of at most 56 characters. */
+const CREDITS = [
+  'LEGION PIXEL',
+  'AN INDEPENDENT GAME, INSPIRED BY THE LANE DEFENSE',
+  'CUSTOM MAPS OF CLASSIC STRATEGY GAMES.',
+  '',
+  'ART, SOUND AND MUSIC: NINJA ADVENTURE ASSET PACK',
+  'BY PIXEL-BOY AND AAA (CC0)',
+  '',
+  'BUILT WITH PHASER, COLYSEUS AND ELECTRON',
+  'CODE AND TEXT WRITTEN WITH THE HELP OF AI TOOLS',
+  'THANK YOU FOR PLAYING!',
+];
 
 interface MenuItem {
   label: () => string;
@@ -150,8 +164,17 @@ export class TitleScene extends Phaser.Scene {
         { label: () => 'HOW TO PLAY', action: () => this.openHelp() },
         { label: () => `NAME: ${this.name}`, action: () => this.show('name') },
         { label: () => 'OPTIONS', action: () => this.show('options') },
+        { label: () => 'CREDITS', action: () => this.show('credits') },
+        // The desktop app has no window menu; the browser has its own way out.
+        ...(desktop?.quit ? [{ label: () => 'QUIT', action: () => desktop!.quit!() }] : []),
       ];
-      this.window(150, 132, 180, 108);
+      const h = 10 + this.items.length * 14;
+      this.window(150, 252 - h, 180, h);
+    } else if (panel === 'credits') {
+      this.items = [back];
+      const top = CREDITS.length * 11 + 6;
+      this.window(8, 112, 464, top + 28, top);
+      this.layer.add(this.add.bitmapText(240, 120, FONT, CREDITS.join('\n')).setOrigin(0.5, 0).setCenterAlign().setLineSpacing(3).setTint(0xe8e8f0));
     } else if (panel === 'solo') {
       this.items = [
         { label: () => `MODE      < ${MODES[this.solo.mode].name} >`, change: (s) => this.cycleMode(s), action: () => this.cycleMode(1) },

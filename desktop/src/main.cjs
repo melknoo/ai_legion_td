@@ -186,6 +186,9 @@ if (!app.requestSingleInstanceLock()) {
     event.returnValue = !!BrowserWindow.fromWebContents(event.sender)?.isFullScreen();
   });
   handleSaves();
+  ipcMain.on('quit', (event) => {
+    if (fromApp(event)) app.quit();
+  });
   app.whenReady().then(() => {
     serveApp();
     createWindow();

@@ -34,7 +34,7 @@ import { clearRejoin } from '../net/rejoin.ts';
 import { music, type Track } from '../audio/music.ts';
 import { saveRun } from '../campaign/save.ts';
 import { attackStyle } from '../render/attackStyle.ts';
-import { settings } from '../settings.ts';
+import { settings, cycleSpeed, gameSpeed } from '../settings.ts';
 import { SwingTrails, bodyMotion, projectile, weaponFor, weaponSwing, type Recoil } from '../render/combat.ts';
 import { LocalSession, MAX_CATCHUP_MS, type SoloConfig } from '../session/LocalSession.ts';
 import type { NetSession } from '../session/NetSession.ts';
@@ -432,7 +432,7 @@ export class BattleScene extends Phaser.Scene {
   /** Background step: only phase changes and the game end matter, nobody sees hits and effects. */
   private tickHidden(): void {
     if (this.session.game.phase === 'over') return;
-    for (const ev of this.session.update(this.realElapsed())) {
+    for (const ev of this.session.update(this.realElapsed() * gameSpeed())) {
       if (ev.type === 'phase' || ev.type === 'gameOver' || ev.type === 'arenaEnd') this.handleEvent(ev);
     }
   }
@@ -445,7 +445,7 @@ export class BattleScene extends Phaser.Scene {
     const speed = SHOWCASE && this.session.game.phase === 'build' ? SHOWCASE_FIELD.buildSpeed : 1;
     // Local games follow real time, so throttled frames (window in the background) don't slow the sim;
     // showcase clips step by frame delta, online games play back the server's state.
-    const step = SHOWCASE || this.session.online ? delta * speed : this.realElapsed();
+    const step = SHOWCASE || this.session.online ? delta * speed : this.realElapsed() * gameSpeed();
     const events = holdClip() || this.paused ? [] : this.session.update(step);
     for (const ev of events) this.handleEvent(ev);
     if (!holdClip()) this.updateCamera(delta / 1000);
@@ -590,6 +590,8 @@ export class BattleScene extends Phaser.Scene {
     key('keydown-TWO', () => (this.session.game.pve ? this.startWave() : this.pickMode('send')));
     key('keydown-THREE', () => this.pickMode('king'));
     key('keydown-T', () => this.ui.toggleTypeChart());
+    // Local games only: online games play back the server.
+    key('keydown-M', () => !this.session.online && !SHOWCASE && this.ui.floatText(`SPEED X${cycleSpeed()}`, 0xfff080));
     anyKey('keydown-O', () => this.ui.toggleOptions());
     anyKey('keydown-P', () => this.togglePause());
     key('keydown-I', () => this.ui.toggleWavePreview());
