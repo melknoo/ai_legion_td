@@ -115,6 +115,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
   keys: Partial<Record<Key, () => void>> = {};
   /** Difficulty of the next run (index into DIFFICULTIES). */
   private difficulty = 0;
+  private freeRun = false;
   private menu: { lines: Phaser.GameObjects.BitmapText[]; items: MenuItem[]; index: number } | null = null;
   private hand!: Phaser.GameObjects.Image;
   private builderIndex = 0;
@@ -272,7 +273,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
    * click, Enter or Space; Esc skips the rest. `done` runs after the last line.
    */
   private dialog(lines: StoryLine[], done: () => void): void {
-    const told = storyFor(lines, profile()?.meta.watch.rescue);
+    const told = storyFor(lines, this.run?.journey?.rescue ?? profile()?.meta.watch.rescue);
     const depth = OVERLAY_DEPTH + 50;
     const keys = this.keys;
     const close = () => {
@@ -297,7 +298,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
         zone,
         this.add.rectangle(0, 0, VIEW_W, VIEW_H, 0x000010, 0.45).setOrigin(0, 0).setDepth(depth),
         ff6Window(this, 8, 98, 464, 73).setDepth(depth),
-        this.add.image(20, 114, facesetKey(line.face)).setOrigin(0, 0).setDepth(depth),
+        this.add.image(20, 114, facesetKey(line.name === 'PIP' ? this.run?.army.units.find(u => u.pip)?.def ?? line.face : line.face)).setOrigin(0, 0).setDepth(depth),
         this.add.bitmapText(70, 107, FONT, line.name).setTint(GOLD).setDepth(depth),
         this.add.bitmapText(70, 122, FONT, wrap(line.text, STORY_TEXT.width).join('\n')).setLineSpacing(3).setDepth(depth),
         this.add.bitmapText(462, 160, FONT, `${i + 1}/${told.length}`).setOrigin(1, 0).setTint(DIM).setDepth(depth),
@@ -437,14 +438,15 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const road = cleared || !!(p.run && !p.run.watch) || p.meta.stats.runs > 0;
     const watch: MenuItem = { label: cleared ? 'THE LAST WATCH / PROLOGUE' : 'START THE LAST WATCH', action: () => start(() => this.startWatch()) };
     if (!cleared) items.push(watch);
-    if (road) items.push({ label: 'NEW RUN / CHOOSE BUILDER', action: () => start(() => this.showBuilders()) });
+    if (cleared) items.push({ label: 'THE LONG ROAD / STORY', action: () => start(() => this.showBuilders(false)) });
+    if (road) items.push({ label: 'FREE RUN / CHOOSE BUILDER', action: () => start(() => this.showBuilders(true)) });
     if (cleared) items.push(watch);
     const home = () => this.showStart();
     if (road) items.push({ label: 'TALENTS', action: () => showTalents(this, home) });
     if (road) items.push({ label: 'RECORDS', action: () => showRecords(this, home) });
     items.push({ label: 'CHANGE SAVE', action: () => this.showSlots() });
     items.push({ label: 'BACK', action: () => this.toTitle() });
-    this.listMenu(96, 150, 288, items);
+    this.listMenu(80, 145, 320, items);
     if (this.lostRun) this.text(8, 22, 'THE OLD RUN CAN NOT BE READ. A NEW RUN REPLACES IT.', BAD);
     this.keys.ESC = () => this.showSlots();
   }
@@ -466,12 +468,13 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.showRun();
   }
 
-  private showBuilders(): void {
+  private showBuilders(free = this.freeRun): void {
+    this.freeRun = free;
     const p = profile();
     if (!p) return this.showSlots();
     this.clear();
     music(this, 'hub');
-    this.text(8, 10, 'CHOOSE YOUR BUILDER', GOLD);
+    this.text(8, 10, free ? 'FREE RUN / CHOOSE A BUILDER' : 'STORY / WHO WILL JOIN PIP?', GOLD);
     this.text(472, 10, `RENOWN ${p.meta.renown}`, 0xffffff).setOrigin(1, 0);
     const open = (id: string) => builderUnlocked(profile()!, id);
     const current = () => this.builders[this.builderIndex]!;
@@ -528,7 +531,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       const locked = !open(b.id);
       name.setText(upper(b.name));
       note
-        .setText(!locked ? 'YOU START WITH ITS FIRST TWO FIGHTERS.' : p.meta.renown >= cost ? `LOCKED. UNLOCK IT FOR ${cost} RENOWN?` : `LOCKED: ${cost} RENOWN. YOU HAVE ${p.meta.renown}.`)
+        .setText(!locked ? free ? 'YOU START WITH ITS FIRST TWO FIGHTERS.' : p.meta.watch.rescue === 'post' ? 'PIP AND VALE JOIN YOU. START WITH 60 GOLD.' : 'PIP JOINS YOU. UPGRADES COST 10% LESS.' : p.meta.renown >= cost ? `LOCKED. UNLOCK IT FOR ${cost} RENOWN?` : `LOCKED: ${cost} RENOWN. YOU HAVE ${p.meta.renown}.`)
         .setTint(!locked ? DIM : p.meta.renown >= cost ? GOLD : BAD);
       go.setLabel(locked ? 'UNLOCK' : 'START');
       const fighters = [...b.fighters].sort((a, c) => fighterTier(D, a) - fighterTier(D, c));
@@ -555,7 +558,11 @@ export class CampaignScene extends Phaser.Scene implements HubView {
   private startRun(builder: string, seed = Math.floor(Math.random() * 1e9)): void {
     sfx(this, 'click');
     const p = profile();
-    this.run = newRun(D, seed, builder, { difficulty: this.difficulty, ...(p ? { talents: p.meta.talents } : {}) });
+    this.run = newRun(D, seed, builder, {
+      difficulty: this.difficulty,
+      talents: p?.meta.talents,
+      origin: !this.freeRun && p?.meta.watch.cleared ? { rescue: p.meta.watch.rescue ?? 'forge', pip: p.meta.watch.pip } : undefined,
+    });
     this.commit();
   }
 
@@ -621,8 +628,8 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       this.text(20, 133, 'TWO SIGNAL FIRES', GOLD);
       this.text(20, 146, 'ONE ROAD WILL CLOSE. WHO DO YOU GO AFTER?');
       const choices = [
-        ['hearthsmith', 'THE FORGE', 'SAVE THE SMITH', 'PIP BECOMES A\nGEARKNIGHT.'],
-        ['brass-captain', 'THE WATCHPOST', 'SAVE THE GUARD', 'CAPTAIN JOINS.\n+10% DAMAGE NEARBY.'],
+        ['hearthsmith', 'THE FORGE', 'SAVE THE SMITH', 'PIP GETS ARMOR.\nUPGRADES -10% LATER.'],
+        ['brass-captain', 'THE WATCHPOST', 'SAVE THE GUARD', 'VALE STAYS WITH PIP.\n+10% DAMAGE NEARBY.'],
       ] as const;
       this.cards(166, 226, 76, 2, (i, x, y) => {
         const [id, title, action, benefit] = choices[i]!;
@@ -652,7 +659,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const ending: [string, string, string, string] = won
       ? [pip, 'PIP / THE FIRST BELL', forge
         ? 'ORIN CAST A NEW BELL FROM THE BROKEN GOLEM. PIP RANG IT UNTIL EVERY HOUSE HAD A LIGHT IN THE WINDOW.'
-        : 'VALE TIED A NEW ROPE TO THE BELL. THIS TIME PIP RANG IT TWICE. EVERYONE WAS HOME.', 'THE LONG ROAD AWAITS. CHOOSE YOUR BUILDER.']
+        : 'VALE TIED A NEW ROPE TO THE BELL. THIS TIME PIP RANG IT TWICE. EVERYONE WAS HOME.', 'PIP WILL GO WITH YOU. THE WATCH HOLDS THE GATE.']
       : ['runesage', 'BRAM / THE LAST WALL', 'THE GATE GAVE WAY. I GOT THE FAMILIES INTO THE WOODS. PIP KEPT HIS LITTLE LAMP ON FOR US.', 'TRY A STRONGER FRONT LINE NEXT TIME.'];
     const [portrait, name, speech, hint] = ended ? ending : scenes[wave - 1]!;
     this.window(8, 126, 464, 73);
@@ -664,9 +671,9 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       this.text(18, 222, run.stats.waves + ' WAVES   ' + run.stats.leaks + ' LEAKS   ' + watch.barricades + ' WALLS', DIM);
       const again = () => this.startWatch();
       this.button(14, 244, 110, 'PLAY AGAIN', again);
-      if (won) this.button(173, 244, 134, 'THE LONG ROAD', () => this.showBuilders());
+      if (won) this.button(173, 244, 134, 'THE LONG ROAD', () => this.startRunFromWatch());
       this.button(376, 244, 90, 'MENU', () => this.showStart());
-      this.keys.ENTER = this.keys.SPACE = won ? () => this.showBuilders() : again;
+      this.keys.ENTER = this.keys.SPACE = won ? () => this.startRunFromWatch() : again;
       return;
     }
     const b = run.status === 'battle' ? currentNode(run)! : reachable(run)[0]!;
@@ -679,6 +686,13 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.button(14, 244, 90, 'MENU', () => this.toTitle());
     this.button(290, 244, 176, run.status === 'battle' ? 'REPLAY WAVE' : wave === 6 ? 'FACE BELLBREAKER' : 'PREPARE DEFENSE', begin).setActive(true);
     this.keys.ENTER = this.keys.SPACE = begin;
+  }
+
+  /** Keep the first departure simple. Later runs may recruit another builder in town. */
+  private startRunFromWatch(): void {
+    this.freeRun = false;
+    this.difficulty = 0;
+    this.startRun('clockwork');
   }
 
   private startWatch(): void {
@@ -1241,9 +1255,9 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     // The demo ends where the road goes on: one more button leads to the full game.
     const more = demo && won;
     if (more) this.button(VIEW_W / 2 - 170, 240, 120, 'THE FULL GAME', () => openLink(STORE_URL)).setActive(true);
-    this.button(VIEW_W / 2 - (more ? 40 : 110), 240, 100, 'NEW RUN', () => this.showBuilders());
+    this.button(VIEW_W / 2 - (more ? 40 : 110), 240, 100, 'NEW RUN', () => this.showBuilders(!run.journey));
     this.button(VIEW_W / 2 + (more ? 70 : 10), 240, 100, 'MENU', () => this.toTitle());
-    this.keys.ENTER = this.keys.SPACE = () => this.showBuilders();
+    this.keys.ENTER = this.keys.SPACE = () => this.showBuilders(!run.journey);
     this.keys.ESC = () => this.toTitle();
     if (!this.endingTold) {
       this.endingTold = true;

@@ -8,6 +8,7 @@ export * from './ops.ts';
 export * from './events.ts';
 export * from './run.ts';
 export * from './watch.ts';
+export * from './journey.ts';
 export * from './profile.ts';
 export * from './text.ts';
 export * from './story.ts';

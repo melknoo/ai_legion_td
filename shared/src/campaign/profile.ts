@@ -1,3 +1,4 @@
+import { pipForm, type PipForm } from './journey.ts';
 import { parseRun, type RunState } from './run.ts';
 
 /**
@@ -33,8 +34,8 @@ export interface RunRecord {
 export interface ProfileMeta {
   /** Unspent renown, the currency between runs. */
   renown: number;
-  /** The prologue: cleared once, and whom the player went after (colors later dialogue). */
-  watch: { cleared: boolean; rescue?: 'forge' | 'post' };
+  /** The prologue: cleared once, and who accompanies the next expedition. */
+  watch: { cleared: boolean; rescue?: 'forge' | 'post'; pip?: PipForm };
   stats: ProfileStats;
   /** Builders bought on top of the pack's starters. */
   builders: string[];
@@ -117,6 +118,7 @@ export function parseProfile(json: string): ProfileRead {
       renown: Math.floor(count(meta.renown)),
       watch: {
         cleared: watch.cleared === true,
+        ...(typeof watch.pip === 'string' && pipForm(watch.pip) ? { pip: pipForm(watch.pip) } : {}),
         ...(watch.rescue === 'forge' || watch.rescue === 'post' ? { rescue: watch.rescue } : {}),
       },
       stats: Object.fromEntries(Object.keys(defaults.stats).map((k) => [k, count(stats[k])])) as unknown as ProfileStats,
@@ -145,8 +147,7 @@ export function legacyProfile(run: string | null, cleared: boolean, now: number)
     const parsed = parseRun(run);
     if (!parsed) return null;
     if (parsed.watch?.rescue) profile.meta.watch.rescue = parsed.watch.rescue;
-    if (parsed.watch && parsed.status === 'won') profile.meta.watch.cleared = true;
-    profile.run = parsed;
+    return withRun(profile, parsed);
   }
   return profile;
 }
@@ -156,8 +157,12 @@ export function withRun(profile: Profile, run: RunState | undefined): Profile {
   const next: Profile = { ...profile, meta: { ...profile.meta, watch: { ...profile.meta.watch } } };
   if (run) next.run = run;
   else delete next.run;
-  if (run?.watch?.rescue) next.meta.watch.rescue = run.watch.rescue;
-  if (run?.watch && run.status === 'won') next.meta.watch.cleared = true;
+  // An abandoned prologue replay must not replace a completed rescue.
+  if (run?.watch?.rescue && (!next.meta.watch.cleared || run.status === 'won')) next.meta.watch.rescue = run.watch.rescue;
+  if (run?.watch && run.status === 'won') {
+    next.meta.watch.cleared = true;
+    next.meta.watch.pip = pipForm(run.army.units.find(u => u.pip)?.def);
+  }
   return next;
 }
 

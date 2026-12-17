@@ -78,6 +78,10 @@ export interface CampaignConfig {
   affix?: CreepAffix;
   /** Story chapter with manual starts and no economy commands. */
   watch?: { barricades: number };
+  /** Story expeditions pause for GO. The first carts travel without workers. */
+  manual?: boolean;
+  marching?: boolean;
+  pipRank?: number;
   /**
    * King's guard: the most a wave's leaks may cost the king, as a share of his max HP. Once a wave
    * has cost that much, the guard cuts down every creep that reaches him (no bounty). Boss waves
@@ -342,7 +346,13 @@ export class Game implements GameView {
       const p = this.players[s.owner];
       if (!p || !Object.hasOwn(this.data.units, s.def) || !isValidCell(s.col, s.row)) continue;
       const u = this.place(p, s.def, s.col, s.row, s.invested);
-      if (s.pip) u.pip = true;
+      if (s.pip) {
+        u.pip = true;
+        const rank = this.campaign?.pipRank ?? 0;
+        u.mods.hp = 150 * rank;
+        u.mods.damage = 15 * rank;
+        u.hp = u.maxHp += u.mods.hp;
+      }
     }
     const k = this.data.rules.king;
     const levels = this.kingLevels[0];
@@ -364,9 +374,9 @@ export class Game implements GameView {
     if (this.phase === 'over') return fail('game over');
     const player = this.players[cmd.player];
     if (!player) return fail('unknown player');
-    if (this.campaign?.watch && this.phase === 'build' && this.phaseEndsAtMs <= this.timeMs) return fail('wave starting');
-    if (this.campaign?.watch && (cmd.type === 'buyWorker' || cmd.type === 'upgradeFarm' || cmd.type === 'upgradeKing')) {
-      return fail('unavailable on watch');
+    if ((this.campaign?.watch || this.campaign?.manual) && this.phase === 'build' && this.phaseEndsAtMs <= this.timeMs) return fail('wave starting');
+    if ((this.campaign?.watch || this.campaign?.marching) && (cmd.type === 'buyWorker' || cmd.type === 'upgradeFarm' || cmd.type === 'upgradeKing')) {
+      return fail('unavailable until the camp');
     }
     switch (cmd.type) {
       case 'reposition':
@@ -412,7 +422,7 @@ export class Game implements GameView {
   /** Advances the simulation by one fixed step and returns what happened. */
   tick(): GameEvent[] {
     // Waiting for GO cannot grant free healing or resources, even in a background tab.
-    const planning = this.campaign?.watch && this.phase === 'build' && this.phaseEndsAtMs > this.timeMs;
+    const planning = (this.campaign?.watch || this.campaign?.manual) && this.phase === 'build' && this.phaseEndsAtMs > this.timeMs;
     if (this.phase !== 'over' && !planning) {
       this.timeMs += TICK_MS;
       this.gatherLumber();
@@ -563,8 +573,8 @@ export class Game implements GameView {
     if (extraFood > 0 && this.foodUsed(player.index) + extraFood > player.foodCap) return fail('not enough food');
     player.gold -= cost;
     u.def = to;
-    u.maxHp = next.hp;
-    u.hp = next.hp;
+    u.maxHp = next.hp + u.mods.hp;
+    u.hp = u.maxHp;
     u.invested += cost;
     this.events.push({ type: 'spawn', unitId: u.id });
     return { ok: true };
@@ -574,7 +584,7 @@ export class Game implements GameView {
     if (this.phase !== 'build') return fail('selling only during build phase');
     const u = this.units.get(unitId);
     if (!u || u.kind !== 'fighter' || u.owner !== player.index) return fail('not your fighter');
-    if (this.campaign?.watch && !u.fresh && (u.pip || !u.invested)) return fail('on watch duty');
+    if (this.campaign && !u.fresh && (u.pip || !u.invested)) return fail('on watch duty');
     const refund = u.fresh ? u.invested : Math.floor(u.invested * this.data.rules.sellRefund);
     player.gold += refund;
     this.events.push({ type: 'gold', player: player.index, amount: refund, reason: 'refund' });
@@ -696,6 +706,8 @@ export class Game implements GameView {
     this.restoreUnits();
     const bonus = this.data.waves[this.wave - 1]?.levelBonus ?? 0;
     for (const p of this.players) {
+      // In manual planning no time passes. Pay the normal 40s work shift once on victory.
+      if (this.campaign?.manual) p.lumber += p.workers * r.lumberPerWorker * Math.floor(r.buildBaseMs / r.lumberIntervalMs);
       p.gold += bonus + p.income;
       this.events.push({ type: 'gold', player: p.index, amount: bonus, reason: 'bonus' });
       this.events.push({ type: 'gold', player: p.index, amount: p.income, reason: 'income' });

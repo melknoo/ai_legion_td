@@ -250,7 +250,7 @@ export class Hud {
     const tabBox = (i: number) => ({ x: TAB.x, y: HUD_Y + 3 + i * ROW, w: TAB.w, h: TAB.h });
     this.tabs = Object.fromEntries(
       MODE_TABS.flatMap((t, i) =>
-        (game.pve && t.mode === 'send') || (watch && t.mode === 'king')
+        (game.pve && t.mode === 'send') || ((watch || game.campaign?.marching) && t.mode === 'king')
           ? []
           : [
               [
@@ -560,7 +560,7 @@ export class Hud {
       return this.showText('icon-log', 'SEND', key(2), `HITS FOE, +INCOME${page}`);
     }
     if (h?.on === 'go') {
-      return this.showText('icon-bow', 'START WAVE', TOUCH ? '' : 'KEY 2', g.phase === 'build' ? (g.campaign?.watch ? 'START WHEN READY' : 'DONE BUILDING?\nSKIP THE TIMER') : 'WAVE IS RUNNING');
+      return this.showText('icon-bow', 'START WAVE', TOUCH ? '' : 'KEY 2', g.phase === 'build' ? ((g.campaign?.watch || g.campaign?.manual) ? 'START WHEN READY' : 'DONE BUILDING?\nSKIP THE TIMER') : 'WAVE IS RUNNING');
     }
     if (h?.on === 'ready') {
       const online = s.ready !== null;
@@ -647,7 +647,7 @@ export class Hud {
     const refund = u.fresh ? u.invested : Math.floor(u.invested * g.data.rules.sellRefund);
     // Summoned helpers have no grid cell: they leave at the end of the wave.
     const summoned = u.kind === 'fighter' && !u.cell;
-    const note = g.campaign?.watch && (u.pip || !u.invested) && u.kind === 'fighter' ? 'ON WATCH DUTY' : u.leaked ? 'LEAKED!' : summoned ? 'SUMMONED: GONE AFTER\nTHE WAVE' : u.kind === 'fighter' && u.owner === this.player && g.phase !== 'build' ? `SELL {coin}${refund} LATER` : '';
+    const note = u.pip && g.campaign?.manual ? `PIP / RANK ${(g.campaign.pipRank ?? 0) + 1}` : g.campaign && (u.pip || !u.invested) && u.kind === 'fighter' ? 'ON WATCH DUTY' : u.leaked ? 'LEAKED!' : summoned ? 'SUMMONED: GONE AFTER\nTHE WAVE' : u.kind === 'fighter' && u.owner === this.player && g.phase !== 'build' ? `SELL {coin}${refund} LATER` : '';
     const compare: Role = u.kind === 'fighter' ? 'fighter' : u.kind === 'king' ? 'none' : 'attacker';
     this.showUnit(u.def, `${role} ${Math.ceil(u.hp)}/${u.maxHp}`, compare, note, u);
   }
@@ -767,7 +767,7 @@ export class Hud {
     if (unit) {
       const ups = (this.game.def(unit).upgradesTo ?? []).slice(0, ACTION_SLOTS - 1);
       for (const to of ups) this.actionTargets.push({ kind: 'upgrade', to });
-      if (!this.game.campaign?.watch || unit.fresh || (!unit.pip && unit.invested)) this.actionTargets.push({ kind: 'sell' });
+      if (!this.game.campaign || unit.fresh || (!unit.pip && unit.invested)) this.actionTargets.push({ kind: 'sell' });
     }
     const me = this.game.players[this.player]!;
     this.actions.forEach((b, i) => {
@@ -808,7 +808,7 @@ export class Hud {
     const build = g.phase === 'build';
     // Online, once you're ready the line counts who else is.
     const waiting = build && s.ready?.me ? `READY ${s.ready.ready}/${s.ready.humans}` : '';
-    const phase = build && g.campaign?.watch ? 'PLAN' : build ? waiting || `${g.arenaNext ? 'ARENA' : 'BUILD'} ${secs}s` : g.phase === 'fight' ? 'FIGHT!' : g.phase === 'arena' ? 'ARENA!' : g.campaign?.watch ? 'DONE' : g.pve ? 'NODE OVER' : 'GAME OVER';
+    const phase = build && (g.campaign?.watch || g.campaign?.manual) ? 'PLAN' : build ? waiting || `${g.arenaNext ? 'ARENA' : 'BUILD'} ${secs}s` : g.phase === 'fight' ? 'FIGHT!' : g.phase === 'arena' ? 'ARENA!' : g.campaign?.watch ? 'DONE' : g.pve ? 'NODE OVER' : 'GAME OVER';
     if (this.readyButton) {
       const b = this.readyButton;
       const me = !!s.ready?.me;

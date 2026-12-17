@@ -2,6 +2,8 @@
 // Use it to check whether an act is beatable and to tune income, prices and elite affixes.
 // Run: npx tsx tools/campaign/sim.ts [builder|all] [seeds]
 //   e.g. npx tsx tools/campaign/sim.ts all 5
+// --story=forge or --story=post starts with a veteran of the watch. --pip=cogling,
+// --pip=gearknight and --pip=cog-templar override the default promotion.
 // --trace adds a line per fight (waves, leaks, army, gold left) to see where a run breaks.
 // --bot lets the plain classic bot build and takes the dearest draft option.
 // --hard plays the second difficulty. --acts=3 plays that many acts plus a finale with the base
@@ -28,6 +30,7 @@ import {
   nextAct,
   nodeBattle,
   pack,
+  pipForm,
   reachable,
   rest,
   shopBuy,
@@ -39,6 +42,8 @@ import {
   type RunState,
 } from '@legion/shared';
 
+const rescue = process.argv.find(a => a.startsWith('--story='))?.slice(8);
+const pip = pipForm(process.argv.find(a => a.startsWith('--pip='))?.slice(6));
 const TRACE = process.argv.includes('--trace');
 const PLAIN_BOT = process.argv.includes('--bot');
 const HARD = process.argv.includes('--hard');
@@ -104,9 +109,12 @@ function fight(run: RunState): { run: RunState; lastWave: number } {
   const b = nodeBattle(run, D)!;
   const g = new Game({ seed: b.seed, data: b.data, players: [{ id: 'bot', name: 'Bot', team: 0, builder: run.builder }], campaign: b.campaign });
   for (let i = 0; i < 200_000 && g.phase !== 'over'; i++) {
-    for (const cmd of playerCommands(g)) g.apply(cmd);
+    const commands = playerCommands(g);
+    const acted = commands.map(cmd => g.apply(cmd)).some(result => result.ok);
+    if (g.campaign?.manual && g.phase === 'build' && !acted) g.endBuildPhase();
     g.tick();
   }
+  if (g.phase !== 'over') throw new Error('Node stalled at ' + b.node.id);
   const won = g.winner === 0;
   if (TRACE) {
     const me = g.players[0]!;
@@ -126,7 +134,10 @@ function fight(run: RunState): { run: RunState; lastWave: number } {
 const cleared: number[] = [];
 
 function playRun(builder: string, seed: number): string {
-  let run = newRun(D, seed, builder, { difficulty: HARD ? 1 : 0 });
+  let run = newRun(D, seed, builder, {
+    difficulty: HARD ? 1 : 0,
+    origin: rescue === 'forge' || rescue === 'post' ? { rescue, pip } : undefined,
+  });
   let lastWave = 0;
   let bossHp = 0;
   for (let step = 0; step < 200; step++) {

@@ -7,7 +7,7 @@ import { MELEE_RANGE } from './types.ts';
  * upgrades its king with spare lumber during waves. Acts once per second.
  */
 export function botCommands(game: Game, player: number): Command[] {
-  if (game.timeMs % 1000 !== 0) return [];
+  if (game.timeMs % 1000 !== 0 && !(game.campaign?.manual && game.phase === 'build')) return [];
   const p = game.players[player]!;
   const own = [...game.units.values()].filter((u) => u.kind === 'fighter' && u.owner === player);
   const farm = game.data.rules.farms[p.farmLevel];
@@ -30,7 +30,7 @@ export function botCommands(game: Game, player: number): Command[] {
   }
   if (game.phase !== 'build') return [];
 
-  if (!game.campaign?.watch && game.wave >= 2 && p.workers < 4 && p.gold >= 150) return [{ type: 'buyWorker', player }];
+  if (!game.campaign?.watch && !game.campaign?.marching && game.wave >= 2 && p.workers < 4 && p.gold >= 150) return [{ type: 'buyWorker', player }];
 
   // Keep a little food headroom.
   if (farm && foodLeft < 3 && p.gold >= farm.gold && p.lumber >= farm.lumber) return [{ type: 'upgradeFarm', player }];

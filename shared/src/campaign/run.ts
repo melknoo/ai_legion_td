@@ -2,6 +2,7 @@ import type { CampaignConfig, CampaignStart } from '../sim/game.ts';
 import { Rng } from '../sim/rng.ts';
 import type { GameData } from '../sim/types.ts';
 import { watchMap, type WatchState } from './watch.ts';
+import { depart, type Journey, type Rescue, type PipForm } from './journey.ts';
 import { starterOptions } from './draft.ts';
 import { eventDef, pickEvent } from './events.ts';
 import { AFFIXES, findNode, generateAct, isFight, isFinale, type ActMap, type MapNode } from './map.ts';
@@ -53,6 +54,8 @@ export interface RunStats {
 export interface RunState {
   /** Absent in free expeditions and existing saves. */
   watch?: WatchState;
+  /** Optional so saved expeditions retain their rules. */
+  journey?: Journey;
   version: number;
   seed: number;
   builder: string;
@@ -94,6 +97,7 @@ export interface RunState {
 const clone = (run: RunState): RunState => JSON.parse(JSON.stringify(run)) as RunState;
 
 export interface RunOptions {
+  origin?: { rescue: Rescue; pip?: PipForm };
   difficulty?: number;
   /** The profile's talent levels: the run keeps a copy and starts with what they give. */
   talents?: Record<string, number>;
@@ -138,6 +142,7 @@ export function newRun(d: GameData, seed: number, builder: string, options: RunO
     status: 'map',
     stats: { waves: 0, nodes: 0, leaks: 0, elites: 0, bosses: 0 },
   };
+  if (options.origin) depart(run, options.origin);
   const talents = talentLevels(options.talents);
   if (talents.length) {
     run.talents = Object.fromEntries(talents.map(([t, level]) => [t.id, level]));
@@ -145,6 +150,13 @@ export function newRun(d: GameData, seed: number, builder: string, options: RunO
     run.army.king.hp = kingMax(run, d);
     for (const [t, level] of talents) t.start?.(run, level, d);
     settleRewards(run);
+  }
+  if (run.journey) {
+    // Talent supplies are delivered when the first cart reaches the woodcutters.
+    const me = run.army.players[0]!;
+    run.journey.supplies.lumber += me.lumber;
+    run.journey.supplies.workers += me.workers;
+    me.lumber = me.workers = 0;
   }
   return run;
 }
@@ -253,6 +265,7 @@ export function nodeWaves(run: RunState, node: MapNode): [number, number] | null
 
 /** Income a node adds for its fights: the base income of its first wave and what relics give. */
 function nodeIncome(run: RunState, firstWave: number): number {
+  if (run.journey && firstWave === 1) return 0;
   return Math.max(0, incomeAt(firstWave) + runMods(run).income);
 }
 
@@ -283,6 +296,7 @@ export function nodeBattle(run: RunState, base: GameData): NodeBattle | null {
       lastWave,
       start,
       ...(affix ? { affix } : {}),
+      ...(run.journey ? { manual: true, pipRank: run.journey.rank, marching: firstWave === 1 } : {}),
       // The prologue has its barricades instead; the last battle is all or nothing.
       ...(run.watch ? { watch: { ...run.watch } } : inFinale(run) ? {} : { kingGuard: Math.max(0.1, KING_GUARD + runMods(run).guard) }),
     },
@@ -324,12 +338,21 @@ export function finishBattle(run: RunState, base: GameData, result: BattleResult
     return next;
   }
   for (const p of next.army.players) p.income = Math.max(0, p.income - nodeIncome(run, firstWave));
+  if (next.journey && firstWave === 1) {
+    const me = next.army.players[0]!;
+    me.lumber += next.journey.supplies.lumber;
+    me.workers += next.journey.supplies.workers;
+    next.journey.supplies = { lumber: 0, workers: 0 };
+  }
   if (node.prize) for (const p of next.army.players) p.gold += node.prize;
   if (next.relics.includes(PIGGY_BANK)) {
     for (const p of next.army.players) p.gold += Math.min(PIGGY_MAX, Math.floor(p.gold * PIGGY_RATE));
   }
   const boss = node.kind === 'boss';
-  if (boss) next.stats.bosses++;
+  if (boss) {
+    next.stats.bosses++;
+    if (next.journey) next.journey.rank++;
+  }
   if (boss && (inFinale(next) || (next.act >= pack().acts && !pack().finale))) {
     next.status = 'won';
     return next;

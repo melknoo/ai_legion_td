@@ -7,6 +7,7 @@ import { relicDef } from './relics.ts';
 import { talentLevels } from './talents.ts';
 import { DRAFT_OPTIONS, DRAFT_TIERS, NO_RUN_MODS, campaignData, kingMaxHp, type RunMods } from './rules.ts';
 import type { RunState } from './run.ts';
+import { journeyData } from './journey.ts';
 import { watchData } from './watch.ts';
 
 /**
@@ -18,7 +19,7 @@ import { watchData } from './watch.ts';
 /** Data the run's games use: the base data with campaign rules, difficulty, relics and curses. */
 export function runData(run: RunState, base: GameData): GameData {
   const data = campaignData(base, run.relics, run.curses, run.difficulty, run.talents);
-  return run.watch ? watchData(data, run.wave) : data;
+  return run.watch ? watchData(data, run.wave) : journeyData(run, data);
 }
 
 export function kingMax(run: RunState, base: GameData): number {

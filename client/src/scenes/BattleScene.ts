@@ -299,7 +299,7 @@ export class BattleScene extends Phaser.Scene {
           ? this.add.bitmapText(slot.x + LANE.leakX * SCALE - 2, slot.y + slot.h / 2, FONT, game.campaign?.watch ? 'TO GATE' : 'TO KING').setOrigin(1, 0.5).setScale(LABEL_SCALE).setTint(0xff9090).setDepth(2)
           : undefined,
     }));
-    if (game.campaign?.watch) {
+    if (game.campaign?.watch || game.campaign?.manual) {
       this.pipLabel = this.add.bitmapText(0, 0, FONT, 'PIP').setOrigin(0.5, 1).setScale(LABEL_SCALE).setTint(0xffde71).setDepth(9998).setVisible(false);
     }
     this.grid = this.add.graphics().setDepth(1);
@@ -721,7 +721,7 @@ export class BattleScene extends Phaser.Scene {
   /** Next or previous tab of the command card (the ones this game has). */
   private stepTab(step: number): void {
     const game = this.session.game;
-    const tabs: SlotMode[] = ['build', ...(game.pve ? [] : (['send'] as const)), ...(game.campaign?.watch ? [] : (['king'] as const))];
+    const tabs: SlotMode[] = ['build', ...(game.pve ? [] : (['send'] as const)), ...(game.campaign?.watch || game.campaign?.marching ? [] : (['king'] as const))];
     const next = tabs[(tabs.indexOf(this.mode) + step + tabs.length) % tabs.length]!;
     if (next === this.mode) return;
     this.setSlotMode(next);
@@ -811,7 +811,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** Tab key or click; a second one on the send tab turns its page. */
   private pickMode(mode: SlotMode): void {
-    if (mode === 'king' && this.session.game.campaign?.watch) return;
+    if (mode === 'king' && (this.session.game.campaign?.watch || this.session.game.campaign?.marching)) return;
     if (mode === 'send' && this.session.game.pve) return;
     if (mode === 'send' && this.mode === 'send') this.nextSendPage();
     else this.setSlotMode(mode);

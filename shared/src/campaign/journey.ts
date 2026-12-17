@@ -1,0 +1,59 @@
+import type { GameData } from '../sim/types.ts';
+import type { ActMap } from './map.ts';
+import type { RunState } from './run.ts';
+
+export const PIP_FORMS = ['cogling', 'gearknight', 'cog-templar'] as const;
+export type PipForm = typeof PIP_FORMS[number];
+export type Rescue = 'forge' | 'post';
+
+export interface Journey {
+  rescue: Rescue;
+  /** Ranks belong to Pip alone, even when other Coglings are promoted. */
+  rank: number;
+  supplies: { lumber: number; workers: number };
+}
+
+export function pipForm(id?: string): PipForm | undefined {
+  return PIP_FORMS.find(form => form === id);
+}
+
+/** Two short stops before the first fork. Preserve every route from row 3. */
+export function departure(map: ActMap): void {
+  for (const i of [1, 0]) {
+    const first = map.rows[i]![0]!;
+    map.rows[i] = [{ id: first.id, row: first.row, col: 0, kind: 'battle', next: map.rows[i + 1]!.map(n => n.id) }];
+  }
+}
+
+/** The village keeps the rest of the watch on duty. Pip and Vale travel with the escort. */
+export function depart(run: RunState, origin: { rescue: Rescue; pip?: PipForm }): void {
+  const me = run.army.players[0]!;
+  const forge = origin.rescue === 'forge';
+  const def = origin.pip ?? (forge ? 'gearknight' : 'cogling');
+  run.journey = { rescue: origin.rescue, rank: 0, supplies: { lumber: me.lumber, workers: me.workers } };
+  run.army.units.push({ owner: 0, col: 1, row: 4, def, invested: 0, pip: true });
+  if (!forge) run.army.units.push({ owner: 0, col: 0, row: 4, def: 'brass-captain', invested: 0 });
+  me.gold = 60;
+  me.workers = me.lumber = 0;
+  departure(run.map);
+}
+
+/** Orin fits upgrades for less. First two waves use small groups and fixed pay. */
+export function journeyData(run: RunState, base: GameData): GameData {
+  if (!run.journey) return base;
+  const units = { ...base.units };
+  if (run.journey.rescue === 'forge') {
+    const upgrades = new Set(Object.values(units).flatMap(u => u.upgradesTo ?? []));
+    for (const id of upgrades) {
+      const u = units[id]!;
+      if (u.goldCost) units[id] = { ...u, goldCost: Math.max(1, Math.round(u.goldCost * 0.9)) };
+    }
+  }
+  const waves = base.waves.slice();
+  for (const [i, count, levelBonus] of [[0, 14, 95], [1, 22, 115]] as const) {
+    const creep = waves[i]!.creep;
+    waves[i] = { creep, count, levelBonus };
+    units[creep] = { ...units[creep]!, bounty: 0 };
+  }
+  return { ...base, waves, units };
+}
