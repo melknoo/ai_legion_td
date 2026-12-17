@@ -1,3 +1,4 @@
+import { FACILITIES, villageProgress } from './village.ts';
 import { pipForm, type PipForm } from './journey.ts';
 import { parseRun, type RunState } from './run.ts';
 
@@ -32,6 +33,9 @@ export interface RunRecord {
 }
 
 export interface ProfileMeta {
+  /** Buildings completed, and the one-based index supplying the next journey (0: none). */
+  village: number;
+  facility: number;
   /** Unspent renown, the currency between runs. */
   renown: number;
   /** The prologue: cleared once, and who accompanies the next expedition. */
@@ -62,6 +66,8 @@ export interface Profile {
 }
 
 const newMeta = (): ProfileMeta => ({
+  village: 0,
+  facility: 0,
   renown: 0,
   watch: { cleared: false },
   stats: { runs: 0, wins: 0, waves: 0, elites: 0, bosses: 0, bestAct: 0 },
@@ -109,12 +115,16 @@ export function parseProfile(json: string): ProfileRead {
   const watch = isObject(meta.watch) ? meta.watch : {};
   const stats = isObject(meta.stats) ? meta.stats : {};
   const talents = isObject(meta.talents) ? meta.talents : {};
+  const village = Math.min(FACILITIES.length, Math.floor(count(meta.village)));
+  const facility = Math.floor(count(meta.facility));
   const profile: Profile = {
     version: PROFILE_VERSION,
     name: typeof raw.name === 'string' ? raw.name.slice(0, 16) : '',
     created: count(raw.created),
     playtime: count(raw.playtime),
     meta: {
+      village,
+      facility: facility <= village ? facility : 0,
       renown: Math.floor(count(meta.renown)),
       watch: {
         cleared: watch.cleared === true,
@@ -155,6 +165,7 @@ export function legacyProfile(run: string | null, cleared: boolean, now: number)
 /** The profile with its run replaced; a finished prologue is remembered in the meta. */
 export function withRun(profile: Profile, run: RunState | undefined): Profile {
   const next: Profile = { ...profile, meta: { ...profile.meta, watch: { ...profile.meta.watch } } };
+  next.meta.village = villageProgress(next.meta.village, run);
   if (run) next.run = run;
   else delete next.run;
   // An abandoned prologue replay must not replace a completed rescue.

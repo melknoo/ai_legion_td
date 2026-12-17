@@ -98,7 +98,7 @@ export interface RunState {
 const clone = (run: RunState): RunState => JSON.parse(JSON.stringify(run)) as RunState;
 
 export interface RunOptions {
-  origin?: { rescue: Rescue; pip?: PipForm };
+  origin?: { rescue: Rescue; pip?: PipForm; facility?: number };
   difficulty?: number;
   /** The profile's talent levels: the run keeps a copy and starts with what they give. */
   talents?: Record<string, number>;

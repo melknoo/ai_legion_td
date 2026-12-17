@@ -11,6 +11,7 @@ export interface Journey {
   /** Ranks belong to Pip alone, even when other Coglings are promoted. */
   rank: number;
   report?: string;
+  facility?: number;
   supplies: { lumber: number; workers: number };
 }
 
@@ -27,11 +28,11 @@ export function departure(map: ActMap): void {
 }
 
 /** The village keeps the rest of the watch on duty. Pip and Vale travel with the escort. */
-export function depart(run: RunState, origin: { rescue: Rescue; pip?: PipForm }): void {
+export function depart(run: RunState, origin: { rescue: Rescue; pip?: PipForm; facility?: number }): void {
   const me = run.army.players[0]!;
   const forge = origin.rescue === 'forge';
   const def = origin.pip ?? (forge ? 'gearknight' : 'cogling');
-  run.journey = { rescue: origin.rescue, rank: 0, supplies: { lumber: me.lumber, workers: me.workers } };
+  run.journey = { rescue: origin.rescue, facility: origin.facility, rank: 0, supplies: { lumber: me.lumber, workers: me.workers } };
   run.army.units.push({ owner: 0, col: 1, row: 4, def, invested: 0, pip: true });
   if (!forge) run.army.units.push({ owner: 0, col: 0, row: 4, def: 'brass-captain', invested: 0 });
   // Cheap or support-heavy starting pairs fill the first farm before they can

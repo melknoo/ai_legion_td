@@ -3,11 +3,11 @@ import type { RunState } from '@legion/shared';
 import { DIR, spriteKey, UNIT_SPRITES } from '../assets/manifest.ts';
 
 /** What the diorama shows of a run (a RunState fits; the hub hands in the village after the prologue). */
-export type VillageView = Pick<RunState, 'status' | 'watch' | 'wave'> & { stats: { waves: number }; army: { units: { pip?: true; def: string }[] } };
+export type VillageView = { buildings?: number } & Pick<RunState, 'status' | 'watch' | 'wave'> & { stats: { waves: number }; army: { units: { pip?: true; def: string }[] } };
 
 /** The village at dawn with whoever the prologue saved: the hub's backdrop. */
-export function villageAfter(rescue: 'forge' | 'post' | undefined): VillageView {
-  return { status: 'won', wave: 6, stats: { waves: 0 }, army: { units: [] }, watch: { barricades: 3, ...(rescue ? { rescue } : {}) } };
+export function villageAfter(rescue: 'forge' | 'post' | undefined, buildings = 0, veteran = 'cogling'): VillageView {
+  return { buildings, status: 'won', wave: 6, stats: { waves: 0 }, army: { units: [{ pip: true, def: veteran }] }, watch: { barricades: 3, ...(rescue ? { rescue } : {}) } };
 }
 
 /** A small village diorama above the dialogue. The west forge and east post mirror the choice cards. */
@@ -91,6 +91,59 @@ export function village(scene: Phaser.Scene, run?: VillageView): Phaser.GameObje
       rect(x, 62, 4, 1, 0xffe6bc);
       rect(x + 1, 65, 2, 1, 0xffe6bc);
     }
+  }
+  const built = run?.buildings ?? 0;
+  if (dawn && saved === 'forge') {
+    // Open furnace and a stack of glowing billets.
+    rect(114, 86, 20, 12, 0x211936);
+    rect(117, 89, 14, 7, 0xd84029);
+    rect(120, 92, 8, 4, 0xffcf57);
+    for (let i = 0; i < 5; i++) rect(135 + i % 2 * 4, 51 - i * 4, 5, 5, 0x98718a);
+  } else if (dawn && saved === 'post') {
+    for (const x of [342, 365]) {
+      rect(x, 76, 8, 19, 0x325bb6);
+      rect(x + 3, 78, 2, 14, 0xffcd6b);
+      rect(x + 1, 83, 6, 2, 0xffcd6b);
+    }
+  }
+  if (built >= 1) {
+    // A timber yard, stacked logs and a saw.
+    for (let i = 0; i < 6; i++) {
+      const x = 8 + (i % 3) * 7;
+      const y = 93 + Math.floor(i / 3) * 6;
+      rect(x, y, 7, 6, 0x593449);
+      rect(x + 1, y + 1, 5, 4, 0xd8975c);
+    }
+    rect(11, 86, 17, 4, 0xb5b7d4);
+    rect(25, 85, 6, 5, 0x583e51);
+  }
+  if (built >= 2) {
+    // Striped market canopy.
+    rect(151, 77, 42, 23, 0x4c3045);
+    rect(154, 80, 36, 12, 0x211936);
+    for (let i = 0; i < 7; i++) rect(151 + i * 6, 74, 6, 9 + i % 2 * 2, i % 2 ? 0xf0c080 : 0xaa394e);
+    for (let i = 0; i < 8; i++) rect(156 + i * 4, 90 - i % 2 * 2, 3, 4, i % 3 ? 0xda5140 : 0x85bb6f);
+    rect(149, 94, 46, 3, 0xb37b55);
+  }
+  if (built >= 3) {
+    house(274, 66, 0x72416d, true);
+    rect(314, 70, 13, 2, 0x381e37);
+    rect(318, 72, 8, 11, 0xe9a64c);
+    rect(317, 72, 10, 3, 0xffe6bc);
+  }
+  if (built >= 4) {
+    rect(439, 48, 2, 46, 0xffcd6b);
+    rect(441, 49, 17, 9, 0x414fba);
+    rect(445, 52, 7, 3, 0xfce697);
+    for (let i = 0; i < 11; i++) {
+      rect(436 - 2 * i, 64 + 3 * i, 7 + 4 * i, 3, 0x36539a);
+      rect(438 - i, 64 + 3 * i, 3 + 2 * i, 3, i < 5 ? 0xf0c080 : 0x211936);
+    }
+  }
+  if (built >= 5) {
+    house(62, 58, 0x4c7197, true);
+    rect(76, 55, 14, 6, 0xffdf96);
+    rect(82, 55, 2, 7, 0x664059);
   }
   for (let i = 0; i < 3; i++) {
     const x = 168 + i * 56;

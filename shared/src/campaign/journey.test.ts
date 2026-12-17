@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { LEGION_DATA as D } from '../data/legion.ts';
 import { Game } from '../sim/game.ts';
+import { assignFacility } from './village.ts';
+import { settleRun } from './meta.ts';
+import { runMods } from './ops.ts';
 import { newProfile, parseProfile, withRun } from './profile.ts';
 import { chooseReward, enterNode, finishBattle, newRun, newWatch, nodeBattle, parseRun, reachable, type RunState } from './run.ts';
 
@@ -83,6 +86,23 @@ describe('The Long Road', () => {
     expect(pip.maxHp).toBe(D.units['cog-templar']!.hp + 300);
     expect(pip.mods.damage).toBe(30);
     expect(game.data.units['cog-templar']!.hp).toBe(D.units['cog-templar']!.hp);
+  });
+
+  it('keeps new buildings on defeat and applies one unlocked service only to future story runs', () => {
+    const run = newRun(D, 5, 'clockwork', { origin: { rescue: 'forge' } });
+    run.stats.waves = 4;
+    const home = withRun(newProfile('', 0), run);
+    expect(home.meta.village).toBe(2);
+    expect(assignFacility(home, 3)).toBe(home);
+    const selected = assignFacility(home, 2);
+    expect(runMods(run).shopDiscount).toBe(0);
+    const end = settleRun(selected, { ...run, status: 'lost' })!.profile;
+    const loaded = parseProfile(JSON.stringify(end)).profile!;
+    expect(loaded.meta.facility).toBe(2);
+    const again = newRun(D, 7, 'grove', { origin: { rescue: 'post', facility: loaded.meta.facility } });
+    expect(runMods(again).shopDiscount).toBe(0.1);
+    expect(withRun(loaded, again).meta.village).toBe(2);
+    expect(settleRun(loaded, { ...again, stats: { ...again.stats, bosses: 1 }, status: 'won' })!.profile.meta.village).toBe(3);
   });
 
   it('preserves classic expeditions and the base balance', () => {

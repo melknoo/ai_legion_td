@@ -34,6 +34,8 @@ import {
   fighterTier,
   generateAct,
   inFinale,
+  FACILITIES,
+  assignFacility,
   missionAt,
   runMods,
   kingMax,
@@ -423,9 +425,13 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     music(this, 'hub');
     const cleared = p.meta.watch.cleared;
     // The village: the prologue's stage, then (at dawn, with whoever was saved) the place every run starts from.
-    this.keep(village(this, cleared ? villageAfter(p.meta.watch.rescue) : undefined));
+    this.keep(village(this, cleared ? villageAfter(p.meta.watch.rescue, p.meta.village, p.meta.watch.pip) : undefined));
     this.text(8, 10, `CAMPAIGN / SLOT ${activeSlot() ?? 1}`, DIM);
     this.text(472, 10, `RENOWN ${p.meta.renown}`, cleared ? GOLD : DIM).setOrigin(1, 0);
+    if (cleared) {
+      this.button(156, 3, 168, 'VILLAGE ' + p.meta.village + (TOUCH ? '' : ' (RIGHT)'), () => this.showVillage());
+      this.keys.RIGHT = () => this.showVillage();
+    }
     this.text(240, 126, cleared ? 'THE LONG ROAD' : 'THE LAST WATCH', GOLD).setOrigin(0.5, 0).setScale(2);
     const items: MenuItem[] = [];
     const ongoing = ongoingRun(p);
@@ -451,6 +457,33 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.listMenu(80, 145, 320, items);
     if (this.lostRun) this.text(8, 22, 'THE OLD RUN CAN NOT BE READ. A NEW RUN REPLACES IT.', BAD);
     this.keys.ESC = () => this.showSlots();
+  }
+
+  /** One provision per departure. A running army keeps what it set out with. */
+  private showVillage(): void {
+    const p = profile()!;
+    this.clear();
+    const m = p.meta;
+    this.keep(village(this, villageAfter(m.watch.rescue, m.village, m.watch.pip)));
+    this.text(10, 10, m.watch.rescue === 'post' ? 'BARRACKS / VALE MARCHES WITH PIP' : 'FORGE / UPGRADES COST 10% LESS', GOLD);
+    this.button(388, 4, 84, 'BACK', () => this.showStart());
+    this.text(240, 128, 'CHOOSE ONE SERVICE FOR THE NEXT STORY RUN', GOLD).setOrigin(0.5, 0);
+    const choose = (n: number) => {
+      if (!updateProfile(now => assignFacility(now, n))) return sfx(this, 'error');
+      sfx(this, 'upgrade');
+      this.showVillage();
+    };
+    const count = Math.min(FACILITIES.length, pack().acts + 2);
+    const rows = FACILITIES.slice(0, count).map((f, i) => ({
+      label: (m.facility === i + 1 ? '* ' : '  ') + f.name.padEnd(13) + (i < m.village ? f.benefit : 'LOCKED / ' + f.unlock),
+      action: () => choose(i + 1),
+    }));
+    this.listMenu(8, 143, 464, [
+      ...rows,
+      { label: (m.facility ? '  ' : '* ') + 'TRAVEL WITHOUT A SERVICE', action: () => choose(0) },
+      { label: '  BACK TO THE VILLAGE', action: () => this.showStart() },
+    ]);
+    this.keys.ESC = () => this.showStart();
   }
 
   /** A new run replaces the saved one for good: ask first. */
@@ -563,7 +596,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.run = newRun(D, seed, builder, {
       difficulty: this.difficulty,
       talents: p?.meta.talents,
-      origin: !this.freeRun && p?.meta.watch.cleared ? { rescue: p.meta.watch.rescue ?? 'forge', pip: p.meta.watch.pip } : undefined,
+      origin: !this.freeRun && p?.meta.watch.cleared ? { rescue: p.meta.watch.rescue ?? 'forge', pip: p.meta.watch.pip, facility: p.meta.facility } : undefined,
     });
     this.commit();
   }

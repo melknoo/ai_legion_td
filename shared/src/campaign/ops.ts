@@ -7,6 +7,7 @@ import { relicDef } from './relics.ts';
 import { talentLevels } from './talents.ts';
 import { DRAFT_OPTIONS, DRAFT_TIERS, NO_RUN_MODS, campaignData, kingMaxHp, type RunMods } from './rules.ts';
 import type { RunState } from './run.ts';
+import { FACILITIES } from './village.ts';
 import { journeyData } from './journey.ts';
 import { watchData } from './watch.ts';
 
@@ -32,6 +33,7 @@ export function runMods(run: RunState): RunMods {
   const add = (part?: Partial<RunMods>) => {
     for (const k of Object.keys(mods) as (keyof RunMods)[]) mods[k] += part?.[k] ?? 0;
   };
+  if (run.journey?.facility) add(FACILITIES[run.journey.facility - 1]?.mods);
   for (const id of run.relics) add(relicDef(id)?.run);
   for (const id of run.curses) add(curseDef(id)?.run);
   for (const [t, level] of talentLevels(run.talents)) for (let i = 0; i < level; i++) add(t.run);

@@ -1,4 +1,5 @@
 import type { GameData } from '../sim/types.ts';
+import { villageProgress } from './village.ts';
 import { award, type AchievementDef } from './achievements.ts';
 import { campaignBuilders } from './draft.ts';
 import { pack } from './pack.ts';
@@ -49,6 +50,7 @@ export function settleRun(profile: Profile, run: RunState): Settlement | null {
     ...profile,
     meta: {
       ...m,
+      village: villageProgress(m.village, run),
       renown: m.renown + record.renown,
       stats: {
         runs: m.stats.runs + 1,

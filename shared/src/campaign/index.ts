@@ -9,6 +9,7 @@ export * from './events.ts';
 export * from './run.ts';
 export * from './watch.ts';
 export * from './journey.ts';
+export * from './village.ts';
 export * from './missions.ts';
 export * from './profile.ts';
 export * from './text.ts';
