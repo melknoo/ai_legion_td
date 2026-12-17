@@ -33,17 +33,25 @@ npm run typecheck
 
 ## Campaign
 
-**Campaign** opens three save slots; each keeps its own progress and one run in progress, saved after every step. A slot starts with the prologue, *The Last Watch*; clearing it opens the hub at the village: start a run (*The Long Road*), replay the prologue, TALENTS and RECORDS.
+**Campaign** has three save slots. Each holds its own village, records and one active run. Clearing *The Last Watch* opens two routes. *The Long Road* continues with Pip and the survivor you rescued. *Free Run* starts a fresh expedition with a builder of your choice and the original economy.
 
-- A run: pick a builder, walk an act's branching map (battles of two waves, elites with a twist, shops, rests, treasure, events), draft a fighter after every fight, collect relics, and beat the act's boss. The king's HP carry through the run; a wave's leaks cost him at most 35 % (the king's guard then clears the rest), boss waves have no guard.
+- Follow the branching map, recruit fighters, meet travellers, collect relics and fight the boss of each act. Your army and the king's health carry between encounters. The guard normally caps damage to the king at 35% of his maximum health per wave. Bosses bypass the guard.
 - This repo is the **demo**: the prologue and act 1. The **full game** adds acts 2–3, the Rift, more relics, events and curses, talents and builder unlocks for renown (earned by every finished run), and a second difficulty. Its content lives outside this repo in a private `full/` folder (gitignored): only `npm run dev:full` (dev server) and the `desktop:full` scripts build it; every other build is the demo, and the public web build and the server image fail if they would contain it. See [the campaign notes](docs/campaign.md) and [the release notes](docs/release.md).
-- Balance check: `npx tsx tools/campaign/sim.ts all 5` plays headless runs with the bot (`--demo` act 1 only, `--hard`, `--trace`; `--boss-hp=`, `--income=`, `--income-act=`, `--finale=` try other tuning).
+- Run `node --experimental-transform-types tools/campaign/sim.ts all 5 --story=forge` on Node 24 for five seeds per builder. Use `--story=post` for the other rescue or omit the story flag for Free Run. Add `--demo`, `--hard`, `--trace` or `--second-choice` to test a specific path.
 
 ### The Last Watch
 
 Choose **Campaign → a slot → Start the Last Watch** for a six-wave story chapter. Place Pip with your 25 gold, then press GO when ready. Each wave pays a fixed reward. After wave three, save the forge or the watchpost. From wave four, select a fighter and then an empty tile to reposition for free. Before facing Bellbreaker, select Pip to promote him.
 
 The game saves between waves and at the rescue. Leaving a fight restarts that wave. Losing the gate costs a barricade, and losing the third ends the chapter. Victory opens the hub and *The Long Road*.
+
+### The Long Road
+
+After the Bellbreaker, the first story expedition leaves with Clockwork, Pip's current armour, 60 gold and no workers. The other defenders stay at the gate. Save as many carts as possible in two short waves to reach the lumber camp. At the bridge, the smith needs a fixed defence budget while the captain wants you to rescue a missing patrol.
+
+- During planning, select any fighter and then an empty tile to move. Press GO when ready. Night watches are timed.
+- At a draft, **Army** or ↑ opens the formation and roster. Inspect by pointer or ← / →. Return with Enter or Esc. **More** or ↓ cycles through extra offers. Number keys select a card on the current page.
+- Choose **Home** on the map to return to the village. Each new facility offers a service. Pick one with **Village** or → before the next expedition. New story runs can recruit other unlocked builders.
 
 ## Controls
 

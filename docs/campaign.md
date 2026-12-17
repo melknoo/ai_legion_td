@@ -2,9 +2,45 @@
 
 Design-Dokument für den neuen Modus. Kurzfassung in [roadmap.md](roadmap.md), Spielregeln in [mechanics.md](mechanics.md), Veröffentlichung in [release.md](release.md).
 
-## Stand 16.12.2026: Kampagne komplett (M2–M4)
+## Stand 17.12.2026 – Vom Wachposten zur Legion
 
-Die Kampagne ist von Slot-Wahl bis Abspann gebaut. Ab hier gilt dieser Abschnitt; die älteren Abschnitte darunter sind Entwurf und Verlauf und weichen in Details ab.
+Der Einstieg über **The Last Watch** bleibt bei 25 Gold und sechs Wellen. Nach dem Bellbreaker startet **The Long Road** direkt mit Clockwork. Bei weiteren Reisen wählt man den Builder im Dorf. **Free Run** bleibt als eigener Modus mit 300 Gold, 97 Holz, einem Arbeiter und Bauzeitlimit erhalten. Alte laufende Expeditionen ohne `journey` laufen nach den Regeln des freien Modus weiter. Alte Siege übernehmen Pips Rüstung, wenn der gespeicherte Prolog sie noch enthält. Fehlt die Rettungswahl, ist die Schmiede die Vorgabe für eine neue Story.
+
+| Abschnitt | Was die Spieler entscheiden |
+|---|---|
+| Evakuierung | Mit Pip und 60 Gold gegen 14 und 22 Gegner antreten. Jeder Durchbruch kostet einen der drei Wagen. Jeder gerettete Wagen bringt 15 Gold. Am Holzlager werden Arbeiter, Holz und Rekrutierung verfügbar. |
+| Schmiede | Orin verbilligt Verbesserungen um 10 %. Die vierte Welle erlaubt nur Umstellen. Nach der Brücke erhält Pip einen Rang. Verbesserte Einheiten bekommen einen Rüstungspunkt, Bosse verlieren bis zu vier. |
+| Wachposten | Vale begleitet Pip mit ihrer Aura. Gerettete Späher bringen Gold. Nach der Brücke werden Hauptleute rekrutierbar. |
+| Dorf | Holzlager, Markt, Taverne, königliches Lager und Bibliothek erscheinen mit dem Fortschritt. Die Demo reicht bis zur Taverne. Ein ausgewählter Dienst gilt ab der nächsten Reise. |
+| Spätere Akte im privaten Paket | Karawane, Hinterhalt, Nachtwache und Belagerung. Die Entscheidung nach dem zweiten Akt beeinflusst den weiteren Weg und das Ende. Das Finale hat drei Phasen, Verstärkung und eine eigene Lebensleiste. |
+
+Pip behält seine persönliche Ausbaustufe. Jeder Veteranenrang gibt nur ihm 150 LP und 15 Schaden. Planung wartet auf GO und stoppt die Zeit, außer bei der Nachtwache. Eine feste Holzschicht pro abgeschlossener Welle gleicht die entfallene Bauzeit aus. Die normale Holzernte im Gefecht bleibt erhalten. Der ursprüngliche Bonus auf Startgold wird unter derselben Talent-ID in zusätzliche Auswahlmöglichkeiten umgewandelt.
+
+Bei der Auswahl öffnet **ARMY** (↑) die aktuelle Aufstellung. **MORE** (↓) blättert durch Angebote mit mehr als drei Karten. Die Vorschau zeigt auch bereits gebaute und verbesserte Einheiten, deren Typ nicht mehr im Baumenü ist. Auf der Karte führt **HOME** zum Dorf. **VILLAGE** (→) zeigt die Dienste.
+
+### Simulation vom 17.12.2026
+
+Node 24, normale Schwierigkeit, 19 Builder, Seeds 1 bis 5, keine Talente oder Dorfdienste, erste Glockenwahl. Der Bot beginnt je nach Rettungsweg mit Gearknight oder Cogling und Vale, ohne die optionale Beförderung vor dem Bellbreaker. Die Zahlen messen die Bot-Strategie. Für die Spielerfahrung stehen komplette manuelle Durchläufe noch aus.
+
+| Weg | Akt 1 | Akt 2 | Akt 3 | Sieg |
+|---|---:|---:|---:|---:|
+| Schmiede | 93/95 | 72/95 | 57/95 | 39/95 |
+| Wachposten | 92/95 | 71/95 | 60/95 | 49/95 |
+
+Zusammen 88 Siege in 190 Läufen. Jeder Builder gewann über beide Routen mindestens einmal. Der Wachposten lag vorn. Primal und Spectral gewannen auf dem Schmiedeweg bei diesen fünf Seeds nie. Mit zusätzlicher Beförderung gewannen die Clockwork-Bots 6/10 bzw. 5/10 Läufe.
+
+```powershell
+node --experimental-transform-types tools/campaign/sim.ts all 5 --story=forge
+node --experimental-transform-types tools/campaign/sim.ts all 5 --story=post
+node --experimental-transform-types tools/campaign/sim.ts clockwork 10 --story=forge --pip=cog-templar
+node --experimental-transform-types tools/campaign/sim.ts clockwork 10 --story=post --pip=gearknight
+```
+
+`--second-choice` testet die zweite Glockenwahl. `--compare-hp=34000,44000,54000` verwendet dieselben Armeen für mehrere Lebenspunktwerte im Finale. Demo und Vollversion bleiben technisch getrennt, insbesondere die späteren Missionen, Texte, Bosswerte und Pixelgrafiken.
+
+## Historischer Stand vom 16.12.2026 (M2–M4)
+
+Die folgenden Abschnitte dokumentieren den früheren Stand und die Entstehung der Kampagne.
 
 **Ablauf:** CAMPAIGN → Slot (3 Stück) → Prolog *The Last Watch* (einmal) → Hub im Dorf → Run *The Long Road*: Akt 1 → 2 → 3 → Finale → Abrechnung (Renown) → Hub.
 
