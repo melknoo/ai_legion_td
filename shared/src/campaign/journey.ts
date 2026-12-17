@@ -34,6 +34,9 @@ export function depart(run: RunState, origin: { rescue: Rescue; pip?: PipForm })
   run.journey = { rescue: origin.rescue, rank: 0, supplies: { lumber: me.lumber, workers: me.workers } };
   run.army.units.push({ owner: 0, col: 1, row: 4, def, invested: 0, pip: true });
   if (!forge) run.army.units.push({ owner: 0, col: 0, row: 4, def: 'brass-captain', invested: 0 });
+  // Cheap or support-heavy starting pairs fill the first farm before they can
+  // field a balanced formation. Two reserve beds buy time for the first harvest.
+  if (['tinker', 'feral', 'order', 'spectral'].includes(run.builder)) me.foodCap += 2;
   me.gold = 60;
   me.workers = me.lumber = 0;
   departure(run.map);
@@ -49,6 +52,13 @@ export function journeyData(run: RunState, base: GameData): GameData {
       const u = units[id]!;
       if (u.goldCost) units[id] = { ...u, goldCost: Math.max(1, Math.round(u.goldCost * 0.9)) };
     }
+  }
+  // The escort's cheap front line needs to survive until ranged support arrives.
+  // Never apply these adjustments to multiplayer or the watch.
+  const recruits: Record<string, number> = { jackalkin: 12, farmhand: 20, 'lost-pilgrim': 40, sprocket: 30 };
+  for (const id of base.builders[run.builder]?.fighters ?? []) {
+    const gain = recruits[id];
+    if (gain) units[id] = { ...units[id]!, hp: units[id]!.hp + gain };
   }
   const waves = base.waves.slice();
   for (const [i, count, levelBonus] of [[0, 14, 95], [1, 22, 115]] as const) {

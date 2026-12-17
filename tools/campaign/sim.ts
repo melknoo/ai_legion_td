@@ -49,7 +49,7 @@ const PLAIN_BOT = process.argv.includes('--bot');
 const HARD = process.argv.includes('--hard');
 const [which = 'all', count = '5'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 
-// Experiments: --boss-hp=0.8 --income=1.2 --income-act=0.5 --finale=40 override the tuning for this call.
+// Experiments: --boss-hp=0.8 --income=1.2 --income-act=0.5 --marshal-hp=90000 override the tuning for this call.
 const knob = (name: string) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1]);
 if (knob('boss-hp') > 0) TUNING.bossHp = knob('boss-hp');
 if (knob('income') > 0) TUNING.income = knob('income');
@@ -62,7 +62,10 @@ if (!process.argv.includes('--demo') && fs.existsSync(fullEntry)) {
 } else if (actsArg > 1) {
   usePack({ id: 'full', acts: actsArg, finale: { wave: 31, count: 12 } });
 }
-if (knob('finale') > 0 && pack().finale) usePack({ ...pack(), finale: { ...pack().finale!, count: knob('finale') } });
+// A phased boss is always a single unit. Override its HP, never duplicate the encounter.
+const finale = pack().finale;
+if (finale?.boss && knob('marshal-hp') > 0) usePack({ ...pack(), finale: { ...finale, boss: { ...finale.boss, hp: knob('marshal-hp') } } });
+else if (finale && !finale.boss && knob('finale') > 0) usePack({ ...pack(), finale: { ...finale, count: knob('finale') } });
 const builders = which === 'all' ? campaignBuilders(D) : [which];
 
 const hpShare = (run: RunState) => run.army.king.hp / kingMax(run, D);
@@ -92,13 +95,15 @@ function playerCommands(g: Game): Command[] {
   const own = [...g.units.values()].filter((u) => u.kind === 'fighter');
   const spent = (shoots: boolean) => own.filter((u) => ranged(u.def) === shoots).reduce((sum, u) => sum + cost(u.def), 0);
   // The bot's pick stands unless it is an archer the front can't cover yet.
-  if (!ranged(build.unit) || spent(true) + cost(build.unit) <= spent(false)) return cmds;
+  // A mine's contact detonation is support. Don't spend the whole front line on mines.
+  const mine = build.unit === 'pop-mine' && own.filter(u => u.def.endsWith('-mine')).length >= Math.floor(own.length / 5);
+  if (!mine && (!ranged(build.unit) || spent(true) + cost(build.unit) <= spent(false))) return cmds;
   const foodLeft = me.foodCap - g.foodUsed(0);
   const creep = D.units[g.data.waves[g.wave - 1]?.creep ?? ''];
   const fit = (id: string) => (creep ? g.data.damageTable[D.units[id]!.attack.type][creep.armorType] : 1);
-  const options = me.fighters.filter((id) => !ranged(id) && cost(id) <= me.gold && (D.units[id]!.food ?? 0) <= foodLeft);
+  const options = me.fighters.filter((id) => !ranged(id) && id !== 'pop-mine' && cost(id) <= me.gold && (D.units[id]!.food ?? 0) <= foodLeft);
   const unit = options.sort((a, b) => cost(b) * fit(b) - cost(a) * fit(a))[0];
-  if (!unit) return cmds;
+  if (!unit) return mine ? [] : cmds;
   const taken = new Set(own.map((u) => `${u.cell?.col},${u.cell?.row}`));
   for (let col = 0; col < LANE.gridCols; col++)
     for (const row of ROWS) if (!taken.has(`${col},${row}`)) return [{ type: 'build', player: 0, unit, col, row }];
