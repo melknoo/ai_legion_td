@@ -70,7 +70,17 @@ export interface CreepAffix {
   abilities?: AbilityDef[];
 }
 
+/** Stages are ordered by descending HP fraction. Effects stack so earlier threats stay relevant. */
+export interface BossStage {
+  at: number;
+  title: string;
+  abilities?: AbilityDef[];
+  attackSpeed?: number;
+  escort?: { unit: string; count: number };
+}
+
 export interface CampaignConfig {
+  stages?: BossStage[];
   /** First and last wave number (1-based) this node plays; clearing the last one wins the node. */
   firstWave: number;
   lastWave: number;
@@ -198,6 +208,7 @@ export type GameEvent =
   | { type: 'kingUpgrade'; team: TeamId; stat: KingStat; level: number }
   /** Campaign: this wave's leaks cost the king all the guard allows; `lost` = that HP. */
   | { type: 'kingGuard'; team: TeamId; lost: number }
+  | { type: 'bossStage'; stage: number; title: string }
   | { type: 'arenaEnd'; winner: TeamId | null; gold: number }
   | { type: 'effect'; effect: EffectKind; unitId: number; area: number; x: number; y: number; amount: number }
   | { type: 'gameOver'; winner: TeamId | null };
@@ -257,6 +268,7 @@ export class Game implements GameView {
   private pendingSends: Record<TeamId, string[]> = { 0: [], 1: [] };
   /** Creeps still to spawn per lane in the running wave. */
   private spawnQueue: number[];
+  private bossStage = 0;
   private nextSpawnMs = 0;
   private lumberTickMs = 0;
   private finaleGapS = 0;
@@ -884,6 +896,7 @@ export class Game implements GameView {
     if (wave?.endless) return;
     const pending = this.spawnQueue.some((n) => n > 0);
     const safetyCap = this.timeMs >= this.phaseEndsAtMs;
+    if (safetyCap && this.campaign?.stages?.length && (pending || [...this.units.values()].some(u => this.isAttacker(u)))) return this.gameOver(1);
     if (safetyCap || (!pending && ![...this.units.values()].some((u) => this.isAttacker(u)))) this.endFight();
   }
 
@@ -900,7 +913,8 @@ export class Game implements GameView {
     for (const p of this.players) {
       if (this.spawnQueue[p.index]! <= 0) continue;
       this.spawnQueue[p.index]!--;
-      this.spawnAttacker(wave.creep, 'creep', p);
+      const creep = this.spawnAttacker(wave.creep, 'creep', p);
+      if (this.campaign?.stages) this.advanceBoss(creep);
     }
   }
 
@@ -1056,6 +1070,19 @@ export class Game implements GameView {
     return computeDamage(raw, this.def(source).attack.type, td.armorType, this.effectiveArmor(target), this.data.damageTable, r.armorFactor);
   }
 
+  private advanceBoss(boss: UnitState): void {
+    const stages = this.campaign?.stages;
+    if (!stages || boss.def !== this.data.waves[this.wave - 1]?.creep) return;
+    const stage = stages[this.bossStage];
+    if (!stage || boss.hp > boss.maxHp * stage.at) return;
+    this.bossStage++;
+    boss.mods.attackSpeed += stage.attackSpeed ?? 0;
+    boss.granted.push(...(stage.abilities ?? []));
+    this.events.push({ type: 'bossStage', stage: this.bossStage, title: stage.title });
+    const guard = stage.escort;
+    if (guard) for (let i = 0; i < guard.count; i++) this.spawnAttacker(guard.unit, 'creep', this.players[0]!);
+  }
+
   private dealDamage(source: UnitState | null, target: UnitState, amount: number): void {
     if (target.dead || amount <= 0) return;
     if (target.kind === 'king' && this.guardLeft !== Infinity) {
@@ -1068,7 +1095,12 @@ export class Game implements GameView {
       this.guardLeft -= amount;
       if (amount <= 0) return;
     }
+    const phased = this.campaign?.stages && target.kind === 'creep' && target.def === this.data.waves[this.wave - 1]?.creep;
+    // A single critical hit cannot bypass an entire stage.
+    const threshold = phased && this.campaign?.stages?.[this.bossStage];
+    if (threshold) amount = Math.min(amount, target.hp - target.maxHp * threshold.at);
     target.hp -= amount;
+    if (phased) this.advanceBoss(target);
     this.events.push({ type: 'damage', sourceId: source?.id ?? -1, targetId: target.id, amount, area: target.area, x: target.x, y: target.y });
     if (target.hp <= 0) this.kill(target, source);
   }
@@ -1306,7 +1338,7 @@ export class Game implements GameView {
     return false;
   }
 
-  private spawnAttacker(unitId: string, kind: 'creep' | 'merc', lane: PlayerState): void {
+  private spawnAttacker(unitId: string, kind: 'creep' | 'merc', lane: PlayerState): UnitState {
     const x = this.rng.range(LANE.spawnMinX, LANE.spawnMaxX) - (kind === 'merc' ? 96 : 0);
     const y = this.rng.range(32, LANE.height - 32);
     const u = this.spawn(unitId, kind, -1, lane.team === 0 ? 1 : 0, lane.index, x, y);
@@ -1322,6 +1354,7 @@ export class Game implements GameView {
       }
       u.hp = u.maxHp;
     }
+    return u;
   }
 
   private spawn(defId: string, kind: UnitKind, owner: number, team: TeamId, area: number, x: number, y: number): UnitState {

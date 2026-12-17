@@ -1,3 +1,4 @@
+import type { BossStage } from '../sim/game.ts';
 import type { AchievementDef } from './achievements.ts';
 import type { CurseDef } from './curses.ts';
 import type { EventDef } from './events.ts';
@@ -19,7 +20,11 @@ export interface CampaignPack {
    * A last battle after the final act's boss: that wave (1-based, the classic endless one) as a
    * single wave of `count` creeps. Without it the run ends with the last boss.
    */
-  finale?: { wave: number; count: number };
+  finale?: {
+    wave: number;
+    count: number;
+    boss?: { name: string; hp: number; armor: number; damage: [number, number]; cooldownMs: number; stages: BossStage[] };
+  };
   /** Added to the base relics, curses and events. */
   relics?: RelicDef[];
   curses?: CurseDef[];

@@ -299,6 +299,7 @@ export function nodeBattle(run: RunState, base: GameData): NodeBattle | null {
       lastWave,
       start,
       ...(affix ? { affix } : {}),
+      ...(inFinale(run) && pack().finale?.boss ? { stages: pack().finale!.boss!.stages } : {}),
       ...(run.journey ? { manual: mission?.rule !== 'night', order: mission?.rule, pipRank: run.journey.rank, marching: firstWave === 1 } : {}),
       // The prologue has its barricades instead; the last battle is all or nothing.
       ...(run.watch ? { watch: { ...run.watch } } : inFinale(run) ? {} : { kingGuard: Math.max(0.1, KING_GUARD + runMods(run).guard) }),

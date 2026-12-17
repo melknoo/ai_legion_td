@@ -1094,7 +1094,8 @@ export class BattleScene extends Phaser.Scene {
     const spec = UNIT_SPRITES[u.def];
     const key = king ? `${KING_SPRITES[u.team]}-Idle` : spec ? `${spriteKey(spec)}-Walk` : '__WHITE';
     const bellbreaker = this.campaign?.watch && u.kind === 'creep' && u.def === 'stone-golem';
-    const scale = (spec?.scale ?? 1) * (bellbreaker ? 2 : u.kind === 'creep' || u.kind === 'merc' ? ATTACKER_SCALE : 1);
+    const finalBoss = this.session.game.campaign?.stages && u.kind === 'creep' && this.session.game.def(u).boss;
+    const scale = (spec?.scale ?? 1) * (bellbreaker || finalBoss ? 2 : u.kind === 'creep' || u.kind === 'merc' ? ATTACKER_SCALE : 1);
     const sprite = this.add.sprite(0, 0, key).setOrigin(0.5, king ? 0.9 : 1).setScale(scale);
     if (king) sprite.play(`${KING_SPRITES[u.team]}-idle`);
     const shadow = this.add.image(0, 0, ellipseTexture(this, king ? 28 : 12 * scale, king ? 8 : 4 * scale, 0.35)).setTint(0x000000);
@@ -1308,6 +1309,10 @@ export class BattleScene extends Phaser.Scene {
           sfx(this, 'leak');
           this.ui.floatText('LEAK!', 0xff5050, VIEW_W - 60, FIELD_TOP + 14);
         }
+        return;
+      case 'bossStage':
+        this.shake(250, 0.008);
+        this.ui.showBanner(['PHASE ' + ev.stage, ev.title], 1350);
         return;
       case 'kingGuard':
         this.shake(200, 0.008);

@@ -803,7 +803,8 @@ export class CampaignScene extends Phaser.Scene implements HubView {
 
   private nodeInfo(n: MapNode): string {
     const run = this.run!;
-    const wave = (w: number) => upper(D.units[D.waves[w - 1]?.creep ?? '']?.name ?? '?');
+    const data = runData(run, D);
+    const wave = (w: number) => upper(data.units[data.waves[w - 1]?.creep ?? '']?.name ?? '?');
     // Only fights advance the waves: a node's waves are known once it is the next step (the boss always).
     const next = n.kind === 'boss' || reachable(run).some((o) => o.id === n.id);
     const w = next ? nodeWaves(run, n) : null;

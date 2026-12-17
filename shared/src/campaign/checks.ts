@@ -37,6 +37,16 @@ export function contentProblems(base: GameData): string[] {
   if (p.acts * ACT_WAVES > base.waves.length) bad(`pack: ${p.acts} acts need ${p.acts * ACT_WAVES} waves`);
   if (p.finale && !base.waves[p.finale.wave - 1]) bad(`pack: no finale wave ${p.finale.wave}`);
 
+  if (p.finale?.boss) {
+    const { stages } = p.finale.boss;
+    if (p.finale.count !== 1 || stages[0]?.at !== 1) bad('finale needs one boss and an opening stage');
+    for (const [i, stage] of stages.entries()) {
+      if (!(stage.at > 0 && stage.at < (stages[i - 1]?.at ?? 2))) bad('boss stage thresholds must descend');
+      if (stage.escort && !base.units[stage.escort.unit]) bad('unknown boss escort');
+      if (stage.title.length > 32) bad('boss stage title too long');
+    }
+  }
+
   unique('relic', allRelics().map((r) => r.id));
   for (const r of allRelics()) {
     loud(`relic ${r.id}`, r.text);

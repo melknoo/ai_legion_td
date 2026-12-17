@@ -129,6 +129,7 @@ const SKILL_CROP = { top: 1, height: SLOT.h };
 export class Hud {
   private hover: Hover | null = null;
   private readonly topText: Phaser.GameObjects.BitmapText;
+  private readonly bossTitle?: Phaser.GameObjects.BitmapText;
   private readonly watchHint?: Phaser.GameObjects.BitmapText;
   /** Classic build phase: the wave counter doubles as the READY button. */
   private readonly readyButton?: { bg: Phaser.GameObjects.Image; check: Phaser.GameObjects.Image; textures: Record<'slot' | 'slotHover' | 'slotActive', string> };
@@ -202,6 +203,9 @@ export class Hud {
     scene.add.bitmapText(KING_LABEL_X, game.pve ? 9 : 4, FONT, watch ? 'GATE' : game.pve ? 'KING' : 'MY').setTint(teamColor(myTeam));
     if (!game.pve) scene.add.bitmapText(KING_LABEL_X, 14, FONT, 'FOE').setTint(teamColor(myTeam === 0 ? 1 : 0));
     this.kingBars = scene.add.graphics().setDepth(HUD_GFX_DEPTH);
+    if (game.campaign?.stages) {
+      this.bossTitle = scene.add.bitmapText(240, HUD_Y - 15, FONT, '').setOrigin(0.5, 0).setTint(0xffdf96).setDepth(HUD_GFX_DEPTH + 1);
+    }
     this.alive = [0, 1].map((row) => scene.add.bitmapText(474, 4 + row * 10, FONT, '').setOrigin(1, 0));
     // Next wave: hover shows it in the info panel, a click (or I) pins it there.
     const waveTextures = {
@@ -819,6 +823,18 @@ export class Hud {
     this.topText.setText(`${g.campaign?.watch ? `WATCH ${g.campaign.firstWave}/${g.data.waves.length}` : g.pve ? `WAVE ${g.wave}` : `WAVE ${g.wave}/${g.data.waves.length}`}\n${phase}`);
     const myTeam = g.players[this.player]!.team;
     const bars = this.kingBars.clear();
+    if (this.bossTitle && g.campaign?.stages) {
+      const boss = [...g.units.values()].find(u => u.kind === 'creep' && !u.dead && g.def(u).boss);
+      this.bossTitle.setVisible(!!boss);
+      if (boss) {
+        const fraction = Math.max(0, boss.hp / boss.maxHp);
+        const phase = g.campaign.stages.filter(s => fraction <= s.at).length;
+        this.bossTitle.setText(g.def(boss).name.toUpperCase() + '   ' + phase + '/' + g.campaign.stages.length + '   ' + pct(fraction));
+        bars.fillStyle(0x160e27, 0.88).fillRect(112, HUD_Y - 17, 256, 17);
+        bars.fillStyle(0xef5959).fillRect(116, HUD_Y - 6, Math.ceil(248 * fraction), 4);
+        for (const stage of g.campaign.stages.slice(1)) bars.fillStyle(0xffdf96).fillRect(116 + Math.floor(248 * stage.at), HUD_Y - 7, 1, 6);
+      }
+    }
     // Waves: enemies left per side. Arena battle: each side's fighters still standing.
     const arena = g.phase === 'arena';
     const counts = arena ? this.arenaArmies() : this.attackersAlive();

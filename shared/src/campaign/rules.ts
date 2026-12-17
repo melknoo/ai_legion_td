@@ -104,7 +104,11 @@ function withFinale(d: GameData): GameData {
   if (!f || !wave) return d;
   const waves = d.waves.slice();
   waves[f.wave - 1] = { creep: wave.creep, count: f.count, levelBonus: wave.levelBonus };
-  return { ...d, waves };
+  if (!f.boss) return { ...d, waves };
+  const u = d.units[wave.creep]!;
+  const { name, hp, armor, damage, cooldownMs } = f.boss;
+  const boss = { ...u, name, hp, armor, boss: true, attack: { ...u.attack, damage, cooldownMs } };
+  return { ...d, waves, units: { ...d.units, [wave.creep]: boss } };
 }
 
 /** Act bosses at the campaign's strength. */
@@ -146,7 +150,7 @@ export function campaignData(
   talents?: Readonly<Record<string, number>>,
 ): GameData {
   const d: GameData = {
-    ...withBosses(withFinale(base)),
+    ...withFinale(withBosses(base)),
     mercs: {},
     rules: {
       ...base.rules,
