@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { canReposition, AURA_SHARE, MELEE_RANGE, TRANSIT_AREA, describeAbility, rerollCost, type AuraStat, type GameView, type KingStat, type TeamId, type UnitDef, type UnitState } from '@legion/shared';
+import { bossTexture } from '../campaign/bossArt.ts';
 import { DIR, UNIT_SPRITES, builderPortrait, spriteKey } from '../assets/manifest.ts';
 import { HUD_H, HUD_Y } from '../layout.ts';
 import { activeAuras, auraOn } from '../render/auras.ts';
@@ -646,7 +647,9 @@ export class Hud {
     if (!wave) return this.showText('icon-hand', 'LAST WAVE', '', '');
     const creep = g.data.units[wave.creep]!;
     const label = numbered ? `W${n}` : g.phase === 'build' ? 'NEXT' : 'NOW';
-    const bounty = g.campaign?.watch
+    const bounty = g.campaign?.stages ? 'BOSS / ' + g.campaign.stages.length + ' PHASES'
+      : g.campaign?.marching ? 'REWARD {coin}' + wave.levelBonus
+      : g.campaign?.watch
       ? (creep.boss ? 'BOSS / AREA DAMAGE' : wave.levelBonus ? `REWARD {coin}${wave.levelBonus}` : 'REWARD: RESCUE')
       : wave.endless ? 'ENDLESS FINALE!' : creep.boss ? `BOSS! BOUNTY {coin}${creep.bounty}` : `BOUNTY {coin}${creep.bounty}`;
     this.showUnit(wave.creep, `${label} ${wave.count}X ${Math.round(creep.hp * g.data.rules.creepHpMultiplier)}HP`, 'attacker', bounty);
@@ -668,14 +671,16 @@ export class Hud {
   private showUnit(id: string, sub: string, role: Role, body: string, live?: UnitState): void {
     const d = this.game.data.units[id]!;
     const king = live?.kind === 'king';
-    this.setPortrait(king ? 'btn-hp' : facesetKey(id));
+    const boss = d.boss && this.game.campaign?.stages ? bossTexture(this.scene) : undefined;
+    this.setPortrait(king ? 'btn-hp' : boss ?? facesetKey(id));
     this.infoName.setText((live?.pip || (this.game.campaign?.watch && this.game.wave === 1 && id === 'cogling') ? 'PIP / ' : '') + d.name.toUpperCase());
     this.infoSub.set(richText(sub, 0xc0c8f0));
     this.setStats(d, live);
     // A live unit inside auras lists what they add up to instead of the matchup.
     const buffs = live && !live.dead ? activeAuras(auraOn(this.game, live)) : [];
     this.matchup.set(buffs.length ? this.auraRow(buffs) : this.compare(d, role));
-    const abilities = [...(d.abilities ?? []), ...(live?.granted ?? [])].map(describeAbility);
+    const granted = live?.granted ?? (boss ? this.game.campaign?.stages?.[0]?.abilities : undefined);
+    const abilities = [...(d.abilities ?? []), ...(granted ?? [])].map(describeAbility);
     const lines = [...abilities, ...body.split('\n')].filter(Boolean);
     this.setBody(INFO.x + 4, HUD_Y + 52, lines.slice(0, 2));
   }

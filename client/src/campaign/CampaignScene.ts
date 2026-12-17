@@ -60,6 +60,7 @@ import {
   type RunState,
   type ShopOffer,
 } from '@legion/shared';
+import { bossTexture } from './bossArt.ts';
 import { music } from '../audio/music.ts';
 import { padContext } from '../ui/gamepad.ts';
 import { sfx } from '../audio/sfx.ts';
@@ -289,6 +290,8 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       close();
       const line = told[i];
       if (!line) return done();
+      const face = line.name === 'PIP' ? this.run?.army.units.find(u => u.pip)?.def ?? line.face : line.face;
+      const portrait = this.run && inFinale(this.run) && face === D.waves[pack().finale!.wave - 1]?.creep ? bossTexture(this) : undefined;
       const next = () => {
         sfx(this, 'click');
         show(i + 1);
@@ -302,7 +305,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
         zone,
         this.add.rectangle(0, 0, VIEW_W, VIEW_H, 0x000010, 0.45).setOrigin(0, 0).setDepth(depth),
         ff6Window(this, 8, 98, 464, 73).setDepth(depth),
-        this.add.image(20, 114, facesetKey(line.name === 'PIP' ? this.run?.army.units.find(u => u.pip)?.def ?? line.face : line.face)).setOrigin(0, 0).setDepth(depth),
+        this.add.image(20, 114, portrait ?? facesetKey(face)).setOrigin(0, 0).setDepth(depth),
         this.add.bitmapText(70, 107, FONT, line.name).setTint(GOLD).setDepth(depth),
         this.add.bitmapText(70, 122, FONT, wrap(line.text, STORY_TEXT.width).join('\n')).setLineSpacing(3).setDepth(depth),
         this.add.bitmapText(462, 160, FONT, `${i + 1}/${told.length}`).setOrigin(1, 0).setTint(DIM).setDepth(depth),

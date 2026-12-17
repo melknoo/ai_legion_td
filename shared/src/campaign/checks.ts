@@ -46,7 +46,13 @@ export function contentProblems(base: GameData): string[] {
     }
   }
   if (p.finale?.boss) {
-    const { stages } = p.finale.boss;
+    const { stages, art } = p.finale.boss;
+    if (art) {
+      if (art.frames.length !== stages.length * 2) bad('boss needs two poses per phase');
+      for (const pose of art.frames) {
+        if (pose.length !== 38 || pose.some(row => row.length !== 38 || [...row].some(c => c !== '.' && !art.colors[c]))) bad('invalid boss sprite');
+      }
+    }
     if (p.finale.count !== 1 || stages[0]?.at !== 1) bad('finale needs one boss and an opening stage');
     for (const [i, stage] of stages.entries()) {
       if (!(stage.at > 0 && stage.at < (stages[i - 1]?.at ?? 2))) bad('boss stage thresholds must descend');

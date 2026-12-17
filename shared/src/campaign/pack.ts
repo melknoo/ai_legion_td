@@ -7,11 +7,13 @@ import type { RelicDef } from './relics.ts';
 import type { Mission } from './missions.ts';
 import type { PackStory } from './story.ts';
 
-/**
- * What a build of the campaign contains. This repo ships the demo pack (the prologue and act 1,
- * with the base relics, curses and events); the full game's pack lives outside it and is handed in
- * at start (client: `campaign/pack.ts`, tools: a dynamic import that falls back to the demo).
- */
+export interface BossArt {
+  colors: Record<string, string>;
+  /** 38 square pixels, transparent dots. One pair of poses per stage, facing right. */
+  frames: string[][];
+}
+
+/** The public demo supplies the base content. The full pack adds the later acts and their assets. */
 export interface CampaignPack {
   id: 'demo' | 'full';
   /** Acts in a run; each ends with its boss wave. */
@@ -23,7 +25,7 @@ export interface CampaignPack {
   finale?: {
     wave: number;
     count: number;
-    boss?: { name: string; hp: number; armor: number; damage: [number, number]; cooldownMs: number; stages: BossStage[] };
+    boss?: { name: string; hp: number; armor: number; damage: [number, number]; cooldownMs: number; stages: BossStage[]; art?: BossArt };
   };
   /** Added to the base relics, curses and events. */
   relics?: RelicDef[];

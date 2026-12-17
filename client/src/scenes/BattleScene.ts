@@ -33,6 +33,7 @@ import { FX_SOUND, SHOT_SOUND, sfx } from '../audio/sfx.ts';
 import { clearRejoin } from '../net/rejoin.ts';
 import { music, type Track } from '../audio/music.ts';
 import { padContext, padUsed } from '../ui/gamepad.ts';
+import { bossTexture } from '../campaign/bossArt.ts';
 import { saveRun } from '../campaign/save.ts';
 import { attackStyle } from '../render/attackStyle.ts';
 import { settings, cycleSpeed, gameSpeed } from '../settings.ts';
@@ -292,7 +293,7 @@ export class BattleScene extends Phaser.Scene {
     const side = Math.ceil((Math.max(0, (VIEW_FIELD_W - LANE_PX.w) / 2) + FIELD_MARGIN) / 16) * 16;
     this.grounds = this.map.slots.map((slot) => ({
       slot,
-      ground: this.add.tileSprite(-side, slot.y - GROUND_TOP, LANE_PX.w + side * 2, slot.h + GROUND_TOP, slot.kind === 'lane' ? 'grass' : 'stone').setOrigin(0, 0),
+      ground: this.add.tileSprite(-side, slot.y - GROUND_TOP, LANE_PX.w + side * 2, slot.h + GROUND_TOP, slot.kind === 'lane' && !game.campaign?.stages ? 'grass' : 'stone').setOrigin(0, 0).setTint(game.campaign?.stages ? 0x9973ba : 0xffffff),
       // Halfway down the leak line, under the units.
       kingMark:
         slot.kind === 'lane'
@@ -1095,8 +1096,9 @@ export class BattleScene extends Phaser.Scene {
     const key = king ? `${KING_SPRITES[u.team]}-Idle` : spec ? `${spriteKey(spec)}-Walk` : '__WHITE';
     const bellbreaker = this.campaign?.watch && u.kind === 'creep' && u.def === 'stone-golem';
     const finalBoss = this.session.game.campaign?.stages && u.kind === 'creep' && this.session.game.def(u).boss;
-    const scale = (spec?.scale ?? 1) * (bellbreaker || finalBoss ? 2 : u.kind === 'creep' || u.kind === 'merc' ? ATTACKER_SCALE : 1);
-    const sprite = this.add.sprite(0, 0, key).setOrigin(0.5, king ? 0.9 : 1).setScale(scale);
+    const art = finalBoss ? bossTexture(this) : undefined;
+    const scale = art ? 1.5 : (spec?.scale ?? 1) * (bellbreaker || finalBoss ? 2 : u.kind === 'creep' || u.kind === 'merc' ? ATTACKER_SCALE : 1);
+    const sprite = this.add.sprite(0, 0, art ?? key).setOrigin(0.5, king ? 0.9 : 1).setScale(scale);
     if (king) sprite.play(`${KING_SPRITES[u.team]}-idle`);
     const shadow = this.add.image(0, 0, ellipseTexture(this, king ? 28 : 12 * scale, king ? 8 : 4 * scale, 0.35)).setTint(0x000000);
     // Fighters and sends wear their owner's colour at the feet: gold for your own, else the team colour.
@@ -1125,6 +1127,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** Fighters step in front of the crowd while they strike, so a swarmed tank's attacks stay visible. */
   private unitDepth(u: UnitState, view: UnitView, y: number): number {
+    if (this.session.game.campaign?.stages && this.session.game.def(u).boss) return 450 + y;
     return 10 + y + (u.kind === 'fighter' && this.time.now < view.attackUntil ? 500 : 0);
   }
 
@@ -1144,6 +1147,16 @@ export class BattleScene extends Phaser.Scene {
     // Character sheets face left, monster sheets face right; the down column is never flipped.
     sprite.setFlipX(!view.faceDown && (spec.kind === 'character' ? view.facingRight : !view.facingRight));
     const attacking = this.time.now < view.attackUntil;
+    const stages = this.session.game.campaign?.stages;
+    if (stages && this.session.game.def(u).boss) {
+      const stage = stages.filter(s => u.hp / u.maxHp <= s.at).length - 1;
+      const art = bossTexture(this, stage, attacking || (moving && Math.floor(this.time.now / 200) % 2 === 1));
+      if (art) {
+        sprite.setFlipX(!view.facingRight);
+        if (sprite.texture.key !== art) sprite.setTexture(art);
+        return;
+      }
+    }
     if (spec.kind === 'monster') {
       sprite.setAlpha(u.dead ? 0.4 : 1);
       const walk = `${spriteKey(spec)}-walk${view.faceDown ? '-down' : ''}`;
@@ -1170,7 +1183,7 @@ export class BattleScene extends Phaser.Scene {
 
   private drawHpBar(u: UnitState, view: UnitView, x: number, y: number): void {
     const g = this.hpBars;
-    if (u.dead || u.kind === 'king') return;
+    if (u.dead || u.kind === 'king' || (this.session.game.campaign?.stages && this.session.game.def(u).boss)) return;
     // Creeps and sends always show their HP; own fighters only once hurt.
     const attacker = u.kind === 'creep' || u.kind === 'merc';
     const bar = attacker || u.hp < u.maxHp;
@@ -1263,7 +1276,7 @@ export class BattleScene extends Phaser.Scene {
         const flash = t.owner === this.me ? HURT_FLASH : 0xffffff;
         const digits = SHOWCASE || game.units.get(ev.sourceId)?.owner === this.me;
         // Flash at most every few frames: a swarmed unit would otherwise stay a white blob.
-        if (this.time.now > view.flashUntil + FLASH_GAP_MS) {
+        if (!(game.campaign?.stages && game.def(t).boss) && this.time.now > view.flashUntil + FLASH_GAP_MS) {
           view.sprite.setTint(flash).setTintMode(Phaser.TintModes.FILL);
           view.flashUntil = this.time.now + 70;
         }
