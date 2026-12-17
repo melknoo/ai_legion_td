@@ -28,6 +28,11 @@ Stand 10.11.2026. Ziel: Playtester und Reichweite für https://legion.schleiweb.
 - Discord-Server „Legion Pixel“ mit `#announcements`, `#feedback`, `#bugs`, `#find-a-game`, `#campaign`; Einladung ohne Ablauf: https://discord.gg/UXxjjqBTjC (steht als `FEEDBACK_URL` in `client/src/links.ts`).
 - YouTube-Kanal: Link „Discord“ im Profil.
 
+## Erledigt (15.12.)
+
+- itch.io-Devlog „The Last Watch“ veröffentlicht: https://melleeee.itch.io/legion-pixel/devlog/1867592/the-last-watch-the-campaign-now-starts-with-a-story (Story-Kapitel, Free Run, dazu alles seit dem 10.11.: READY, Prophet Shuffle, zweite Clockwork-Stufe, Beschwörungen, 7 s Leak-Weg, Aura-Anzeige).
+- itch.io-Seite: Tagline mit Story-Kampagne, Kampagne als erster Listenpunkt, Prophet Shuffle, „New in December“, READY in den Controls, Tag `singleplayer` (damit 10 von 10), drei Screenshots aus dem Kapitel (`media/clips/legion-watch-*.png`, nicht im Git).
+
 ## Entwürfe
 
 Tracking: jeder Link bekommt ein eigenes `?ref=` (wird auf `/stats` gezählt).
