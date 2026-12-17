@@ -152,6 +152,11 @@ export class BattleScene extends Phaser.Scene {
   private pipLabel?: Phaser.GameObjects.BitmapText;
   private sendPage = 0;
   private selectedUnit: number | null = null;
+  /** Lit up from the damage report; shown with the selection ring in place of the selected unit. */
+  private highlightUnit: number | null = null;
+  /** Damage of the local player's fighters in the running wave (summons count for their summoner). */
+  private readonly dealt = new Map<number, { def: string; amount: number }>();
+  private countingDamage = false;
   private hoverUnit: number | null = null;
   private hoverCell: { col: number; row: number } | null = null;
   /** Grid cursor of the number pad or a controller (null while the mouse points). */
@@ -213,6 +218,9 @@ export class BattleScene extends Phaser.Scene {
     this.views.clear();
     this.selectedBuild = null;
     this.selectedUnit = null;
+    this.highlightUnit = null;
+    this.dealt.clear();
+    this.countingDamage = false;
     this.paused = false;
     this.lastRealMs = performance.now();
     this.hiddenTimer = null;
@@ -271,6 +279,7 @@ export class BattleScene extends Phaser.Scene {
         : node?.kind === 'boss' ? 'ACT CLEARED!' : node?.kind === 'elite' ? 'ELITE DEFEATED!' : 'BATTLE WON!';
     const reason = won ? this.campaign.journey?.report ?? `${me.leaks ? `${me.leaks} LEAKS` : 'NO LEAKS'}` : `YOUR KING FELL IN WAVE ${game.wave}`;
     const keys = TOUCH ? [] : ['', 'ENTER: CONTINUE'];
+    if (won) this.showDamage(0);
     const bottom = this.ui.showBanner([title, reason, ...keys], 0);
     this.ui.showChoices(bottom + 4, [{ label: 'CONTINUE', action: () => this.toMenu() }]);
   }
@@ -341,6 +350,7 @@ export class BattleScene extends Phaser.Scene {
       chat: this.session.chat,
       pause: this.canPause ? () => this.togglePause() : undefined,
       notice: this.eliteNotice(),
+      highlight: (unit) => (this.highlightUnit = unit),
       state: () => ({
         selectedBuild: this.selectedBuild,
         selectedUnit: this.selectedUnit,
@@ -440,6 +450,7 @@ export class BattleScene extends Phaser.Scene {
   private tickHidden(): void {
     if (this.session.game.phase === 'over') return;
     for (const ev of this.session.update(this.realElapsed() * gameSpeed())) {
+      if (ev.type === 'damage') this.countDamage(ev);
       if (ev.type === 'phase' || ev.type === 'gameOver' || ev.type === 'arenaEnd') this.handleEvent(ev);
     }
   }
@@ -1074,9 +1085,27 @@ export class BattleScene extends Phaser.Scene {
     g.strokeEllipse(to.shadow.x, to.shadow.y - 1, w, w * 0.4).strokeEllipse(to.shadow.x, to.shadow.y - 1, w + 2, w * 0.4 + 2);
   }
 
-  /** Ring at the feet and an arrow over the head of the selected unit, wherever it walks. */
+  /** What each own fighter dealt in the wave just over, in a window whose rows light the fighter up. */
+  private showDamage(holdMs?: number): void {
+    const units = this.session.game.data.units;
+    this.ui.showDamage([...this.dealt].map(([id, d]) => ({ id, name: units[d.def]?.name ?? '?', amount: d.amount })), holdMs);
+  }
+
+  private countDamage(ev: { sourceId: number; amount: number }): void {
+    if (!this.countingDamage) return;
+    const units = this.session.game.units;
+    const src = units.get(ev.sourceId);
+    const from = src?.summoner !== undefined ? units.get(src.summoner) : src;
+    if (!from || from.kind !== 'fighter' || from.owner !== this.me) return;
+    const row = this.dealt.get(from.id);
+    if (row) row.amount += ev.amount;
+    else this.dealt.set(from.id, { def: from.def, amount: ev.amount });
+  }
+
+  /** Ring at the feet and an arrow over the head of the selected unit (or the one the damage report points at). */
   private drawSelection(): void {
-    const u = this.selectedUnit !== null ? this.session.game.units.get(this.selectedUnit) : undefined;
+    const ringed = this.highlightUnit ?? this.selectedUnit;
+    const u = ringed !== null ? this.session.game.units.get(ringed) : undefined;
     const view = u ? this.views.get(u.id) : undefined;
     const shown = !!u && !!view && !u.dead && this.shown.has(u.area);
     this.selRing.setVisible(shown);
@@ -1266,6 +1295,7 @@ export class BattleScene extends Phaser.Scene {
         return;
       }
       case 'damage': {
+        this.countDamage(ev);
         const t = game.units.get(ev.targetId);
         const view = this.views.get(ev.targetId);
         if (!t || !view || !this.shown.has(t.area)) return;
@@ -1347,6 +1377,7 @@ export class BattleScene extends Phaser.Scene {
         const prev = this.lastPhase;
         this.lastPhase = ev.phase;
         this.damageCarry.clear();
+        this.countingDamage = ev.phase === 'fight';
         if (ev.phase === 'arena') {
           this.ui.showBanner(['ARENA BATTLE!', 'ALL ARMIES CLASH'], 2000);
           // Showcase clips stay on their lane.
@@ -1357,6 +1388,8 @@ export class BattleScene extends Phaser.Scene {
         if (ev.phase === 'fight') {
           this.leaksAtWaveStart = game.players.map((p) => p.leaks);
           this.rosterAtWaveStart = game.players[this.me]!.fighters.join();
+          this.dealt.clear();
+          this.ui.hideDamage();
           sfx(this, 'wave');
           const wave = game.data.waves[ev.wave - 1]!;
           this.ui.showBanner([`WAVE ${ev.wave}`, `${wave.count}X ${game.data.units[wave.creep]!.name.toUpperCase()}`]);
@@ -1369,6 +1402,7 @@ export class BattleScene extends Phaser.Scene {
             return { text: `${name}${leaks ? `${leaks} LEAKS` : 'CLEAN'}`, color: seatColor(game, p.index, this.me) };
           });
           this.ui.showSummary([{ text: `WAVE ${ev.wave - 1} CLEARED`, color: 0xfff080 }, ...rows]);
+          this.showDamage();
           // After a boss wave this build phase ends in the arena battle.
           const rules = game.data.rules;
           const shuffled = this.isProphet() && this.rosterAtWaveStart !== '' && game.players[this.me]!.fighters.join() !== this.rosterAtWaveStart;

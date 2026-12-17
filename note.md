@@ -1,6 +1,0 @@
--beim kampagnen mode, wenn man neue Türme auswählen kann soll man das minimieren können um sein aktuelles loadout an türmen anzugucken
--beim türme auswählen in der kampagne range mit anzeigen
--warum sollte ich früher go machen, wenn ich noch lumber generiere wenn der timer abläuft?
--wenn man tower replacet weil man zu viele hat, soll vorher noch bestätigt werden, außerdem info was der tower kann irgendwo anzeigen
--jedes mal kommt am anfang noch how to play, dass muss nur bei wave 1 kommen oder gar nicht mehr dann
--am ende der wave kurze anzeige wieviel dmg jeder turm gemacht hat, mit highlighting wenn man über den dmg hovert

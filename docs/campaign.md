@@ -14,9 +14,9 @@ Der Einstieg über **The Last Watch** bleibt bei 25 Gold und sechs Wellen. Nach 
 | Dorf | Holzlager, Markt, Taverne, königliches Lager und Bibliothek erscheinen mit dem Fortschritt. Die Demo reicht bis zur Taverne. Ein ausgewählter Dienst gilt ab der nächsten Reise. |
 | Spätere Akte im privaten Paket | Karawane, Hinterhalt, Nachtwache und Belagerung. Die Entscheidung nach dem zweiten Akt beeinflusst den weiteren Weg und das Ende. Das Finale hat drei Phasen, Verstärkung und eine eigene Lebensleiste. |
 
-Pip behält seine persönliche Ausbaustufe. Jeder Veteranenrang gibt nur ihm 150 LP und 15 Schaden. Planung wartet auf GO und stoppt die Zeit, außer bei der Nachtwache. Eine feste Holzschicht pro abgeschlossener Welle gleicht die entfallene Bauzeit aus. Die normale Holzernte im Gefecht bleibt erhalten. Der ursprüngliche Bonus auf Startgold wird unter derselben Talent-ID in zusätzliche Auswahlmöglichkeiten umgewandelt.
+Pip behält seine persönliche Ausbaustufe. Jeder Veteranenrang gibt nur ihm 150 LP und 15 Schaden. Planung wartet auf GO und stoppt die Zeit, außer bei der Nachtwache. Eine feste Holzschicht pro abgeschlossener Welle gleicht die entfallene Bauzeit aus. Die normale Holzernte im Gefecht bleibt erhalten. Wo der Timer läuft (Free Run, Nachtwache), zahlt GO die restliche Bauzeit als Holz und Königs-Regeneration sofort aus. Der ursprüngliche Bonus auf Startgold wird unter derselben Talent-ID in zusätzliche Auswahlmöglichkeiten umgewandelt.
 
-Bei der Auswahl öffnet **ARMY** (↑) die aktuelle Aufstellung. **MORE** (↓) blättert durch Angebote mit mehr als drei Karten. Die Vorschau zeigt auch bereits gebaute und verbesserte Einheiten, deren Typ nicht mehr im Baumenü ist. Auf der Karte führt **HOME** zum Dorf. **VILLAGE** (→) zeigt die Dienste.
+Bei der Auswahl öffnet **ARMY** (↑) die aktuelle Aufstellung, **HIDE** (Esc) legt das Fenster beiseite, damit Karte und Roster sichtbar sind. Die Karten nennen die Reichweite. Bei vollem Roster zeigt der Tausch die Werte beider Kämpfer und fragt vor dem Verwerfen nach. **MORE** (↓) blättert durch Angebote mit mehr als drei Karten. Die Vorschau zeigt auch bereits gebaute und verbesserte Einheiten, deren Typ nicht mehr im Baumenü ist. Auf der Karte führt **HOME** zum Dorf. **VILLAGE** (→) zeigt die Dienste.
 
 ### Simulation vom 17.12.2026
 

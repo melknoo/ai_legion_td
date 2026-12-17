@@ -578,7 +578,7 @@ export class Hud {
       return this.showText('icon-log', 'SEND', key(2), `HITS FOE, +INCOME${page}`);
     }
     if (h?.on === 'go') {
-      return this.showText('icon-bow', 'START WAVE', TOUCH ? '' : 'KEY 2', g.phase === 'build' ? ((g.campaign?.watch || g.campaign?.manual) ? 'START WHEN READY' : 'DONE BUILDING?\nSKIP THE TIMER') : 'WAVE IS RUNNING');
+      return this.showText('icon-bow', 'START WAVE', TOUCH ? '' : 'KEY 2', g.phase === 'build' ? ((g.campaign?.watch || g.campaign?.manual) ? 'START WHEN READY' : 'SKIP THE TIMER,\nKEEP ITS WOOD') : 'WAVE IS RUNNING');
     }
     if (h?.on === 'ready') {
       const online = s.ready !== null;
@@ -586,7 +586,7 @@ export class Hud {
         g.phase !== 'build'
           ? 'WAVE IS RUNNING'
           : !online
-            ? 'DONE BUILDING?\nSTART THE WAVE NOW'
+            ? 'START THE WAVE NOW,\nKEEP THE WOOD'
             : s.ready?.me
               ? 'WAITING FOR THE\nOTHERS (AGAIN: UNDO)'
               : 'WAVE STARTS ONCE\nEVERYONE IS READY';

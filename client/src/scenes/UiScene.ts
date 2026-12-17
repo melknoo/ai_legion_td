@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type { GameView } from '@legion/shared';
 import type { ChatLog } from '../net/ChatLog.ts';
 import { ChatBox } from '../ui/ChatBox.ts';
+import { damageReport, damageReportHeight, type DamageRow } from '../ui/damageReport.ts';
 import { FIELD_H, FIELD_TOP, SHOWCASE, VIEW_H, VIEW_W, layoutCamera } from '../layout.ts';
 import { ff6Window } from '../ui/ff6Window.ts';
 import { Hud, type HudActions, type HudState } from '../ui/Hud.ts';
@@ -33,6 +34,8 @@ export interface UiLink {
   pause?: () => void;
   /** Campaign elites: two lines for the intro card in place of the goal. */
   notice?: [string, string];
+  /** Lights a unit up on the field (the damage report's rows), null to stop. */
+  highlight(unit: number | null): void;
 }
 
 /**
@@ -46,6 +49,7 @@ export class UiScene extends Phaser.Scene {
   private link!: UiLink;
   private message: Phaser.GameObjects.Container | null = null;
   private summary: Phaser.GameObjects.Container | null = null;
+  private damage: Phaser.GameObjects.Container | null = null;
   private chart: Phaser.GameObjects.Container | null = null;
   private closeOptions: (() => void) | null = null;
   private closeHelp: (() => void) | null = null;
@@ -64,6 +68,7 @@ export class UiScene extends Phaser.Scene {
     if (SHOWCASE) this.scene.setVisible(false);
     this.link = link;
     this.chart = null;
+    this.damage = null;
     this.closeOptions = null;
     this.closeHelp = null;
     this.pauseMenu = null;
@@ -87,8 +92,14 @@ export class UiScene extends Phaser.Scene {
       const pause = link.pause;
       new MiniButton(this, { x: TOP_BUTTONS_RIGHT - 2 * size - 3, y, size, touchPad: 2, text: 'P', onClick: () => pause(), onHover: () => {} });
     }
-    // Who you are and what to do; the tips start once it is closed.
-    this.intro = link.game.campaign?.watch || (link.game.campaign?.pipRank !== undefined && !link.notice) ? null : new IntroCard(this, link.game, link.player, () => this.openHelp(), link.notice);
+    // Who you are and what to do; the tips start once it is closed. Only a game's first battle opens
+    // with it: later campaign battles start at once, an elite's twist shown as a banner.
+    const campaign = link.game.campaign;
+    const later = !!campaign && campaign.firstWave > 1;
+    const card = !campaign?.watch && !later && (campaign?.pipRank === undefined || !!link.notice);
+    this.intro = card ? new IntroCard(this, link.game, link.player, () => this.openHelp(), link.notice) : null;
+    const notice = link.notice;
+    if (later && notice) this.time.delayedCall(400, () => this.showBanner(notice, 4500));
   }
 
   override update(): void {
@@ -163,6 +174,28 @@ export class UiScene extends Phaser.Scene {
       this.summary.destroy();
     }
     this.summary = null;
+  }
+
+  /**
+   * Damage of your fighters in the last wave, under the wave summary (beside it when that is too tall).
+   * `holdMs` = 0 keeps it until the next wave.
+   */
+  showDamage(rows: DamageRow[], holdMs = 6000): void {
+    this.hideDamage();
+    if (!rows.some((r) => r.amount >= 1)) return;
+    const bottom = FIELD_TOP + FIELD_H - 3;
+    const below = this.summary ? this.summary.y + this.summary.getBounds().height + 3 : FIELD_TOP + 14;
+    const fits = (top: number) => Math.floor((bottom - top - damageReportHeight(0, true)) / 12);
+    const under = fits(below) >= 5 || !this.summary;
+    const x = under ? 4 : 4 + this.summary!.getBounds().width + 3;
+    const y = under ? below : FIELD_TOP + 14;
+    const link = this.link;
+    this.damage = damageReport(this, x, y, rows, Math.min(8, fits(y)), (id) => link.highlight(id), holdMs, () => (this.damage = null));
+  }
+
+  hideDamage(): void {
+    this.damage?.destroy();
+    this.damage = null;
   }
 
   toggleWavePreview(): void {

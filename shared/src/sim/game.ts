@@ -436,8 +436,22 @@ export class Game implements GameView {
   endBuildPhase(): CommandResult {
     if (this.phase !== 'build') return fail('wave is running');
     if (this.campaign?.watch && ![...this.units.values()].some((u) => u.pip)) return fail('place Pip first');
+    // Starting early costs nothing: the build time left is paid out at once (wood, king regeneration).
+    // The next tick still runs one build step. Planning modes stop the clock and pay their own shift.
+    if (!this.campaign?.watch && !this.campaign?.manual) this.payBuildTime(this.phaseEndsAtMs - this.timeMs - TICK_MS);
     this.phaseEndsAtMs = this.timeMs;
     return { ok: true };
+  }
+
+  /** Wood and king regeneration of `ms` of build time, as if it had passed. */
+  private payBuildTime(ms: number): void {
+    if (ms <= 0) return;
+    const r = this.data.rules;
+    this.lumberTickMs += ms;
+    const ticks = Math.floor(this.lumberTickMs / r.lumberIntervalMs);
+    this.lumberTickMs -= ticks * r.lumberIntervalMs;
+    if (ticks) for (const p of this.players) p.lumber += ticks * p.workers * r.lumberPerWorker;
+    this.regenKings(ms / 1000);
   }
 
   /** Advances the simulation by one fixed step and returns what happened. */
@@ -778,8 +792,7 @@ export class Game implements GameView {
   }
 
   /** Kings regenerate outside fights too (fights tick regen for every unit in stepFight). */
-  private regenKings(): void {
-    const dt = TICK_MS / 1000;
+  private regenKings(dt = TICK_MS / 1000): void {
     for (const team of [0, 1] as const) {
       const king = this.king(team);
       const regen = (this.def(king).hpRegen ?? 0) + king.mods.regen;

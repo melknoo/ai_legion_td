@@ -68,7 +68,7 @@ Fürs MVP werden 3–4 Builder komplett umgesetzt. Die übrigen Rassen kommen in
 
 - 2 Teams (West/Ost) mit je 1–4 Spielern. Jeder Spieler hat eine eigene Lane, jedes Team einen King.
 - **Build-Phase:** 80 s vor Welle 1, danach `40 + ⌊n/2⌋` s vor Welle n. Bauen, Upgraden und Verkaufen geht nur hier.
-  - **READY** (Taste `L` oder der Wellenzähler oben links): solo startet die Welle sofort, online, sobald alle verbundenen Menschen bereit sind (Bots und getrennte Sitze zählen als bereit). Eigene Ergänzung; die Kampagne hat dafür den GO-Tab.
+  - **READY** (Taste `L` oder der Wellenzähler oben links): solo startet die Welle sofort, online, sobald alle verbundenen Menschen bereit sind (Bots und getrennte Sitze zählen als bereit). Die übersprungene Bauzeit wird sofort ausgezahlt (Holz aller Spieler, Regeneration der Könige), früher Start kostet also nichts. Eigene Ergänzung; die Kampagne hat dafür den GO-Tab.
 - **Kampfphase:** Gebaute Kämpfer werden zu Einheiten (KI-gesteuert, nicht kontrollierbar), die Welle spawnt pro Lane.
   - Ohne Zeitlimit: Sie endet erst, wenn auf **beiden** Seiten alle Creeps und Sends tot sind.
   - Am Ende kommen alle Kämpfer unbeschädigt an ihren Bauplatz zurück. Verluste während der Welle haben keine Folgen.

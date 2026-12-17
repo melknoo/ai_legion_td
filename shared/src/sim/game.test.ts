@@ -194,6 +194,25 @@ describe('economy', () => {
     expect(g.apply({ type: 'buyWorker', player: 0 })).toMatchObject({ error: 'worker limit reached' });
   });
 
+  it('ending the build phase early pays its wood and king regeneration at once', () => {
+    const atWaveStart = (early: boolean) => {
+      const g = newGame(withRules({ firstBuildMs: 45_000 }));
+      g.apply({ type: 'buyWorker', player: 0 });
+      for (let i = 0; i < 37; i++) g.tick(); // off the 10 s wood beat
+      g.king(0).hp = g.king(1).hp = 1000;
+      if (early) expect(g.endBuildPhase()).toEqual({ ok: true });
+      runUntil(g, phaseIs('fight'));
+      return { lumber: g.players.map((p) => p.lumber), kings: [g.king(0).hp, g.king(1).hp], timeMs: g.timeMs };
+    };
+    const [late, early] = [atWaveStart(false), atWaveStart(true)];
+    expect(early.timeMs).toBeLessThan(late.timeMs);
+    expect(early.lumber).toEqual(late.lumber);
+    expect(late.lumber[0]).toBeGreaterThan(50);
+    expect(early.kings[0]).toBeCloseTo(late.kings[0]!);
+    expect(early.kings[1]).toBeCloseTo(late.kings[1]!);
+    expect(late.kings[0]).toBeGreaterThan(1000);
+  });
+
   it('king upgrades cost lumber, add income and stop at the cap', () => {
     const g = newGame();
     const king = g.king(0);
