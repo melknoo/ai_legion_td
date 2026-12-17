@@ -6,7 +6,11 @@ name: legion
 
 services:
   legion:
-    build: ../..
+    build:
+      context: ../..
+      # Build steps download through the host's own network: on the bridge network npm ci stalled
+      # until it died ("Exit handler never called"). Only the build; the game keeps its network.
+      network: host
     restart: unless-stopped
     read_only: true
     tmpfs:

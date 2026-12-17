@@ -30,6 +30,8 @@ bash ~/legion-pixel/scripts/deploy-on-server.sh   # optional: a branch name, def
 
 It downloads the branch as a tarball (no git needed on the laptop), keeps `deploy/home/.env`, swaps the folder like `deploy-home.sh` and rebuilds; it runs no tests, so push only a checked state. Like `deploy-home.sh` it serves the demo only: before the swap it refuses a download with `full/`, `desktop/app`, `desktop/release*` or a file carrying the content pack's mark (the running version stays), and after the start it stops the container if the served client carries the mark. The laptop runs its own copy of the script, from the last deploy; to use a newer one fetch it from the branch: `curl -fsSL https://raw.githubusercontent.com/melknoo/ai_legion_td/<branch>/scripts/deploy-on-server.sh | bash -s <branch>`. A laptop copy from before this script existed can fetch it once: `curl -fsSL https://raw.githubusercontent.com/melknoo/ai_legion_td/main/scripts/deploy-on-server.sh | bash`.
 
+The image build downloads through the host's network (`build.network: host` in `compose.yml`): on the Docker bridge `npm ci` stalled until npm died with "Exit handler never called" (17.12.2026). Fetches retry, the npm cache survives between builds, and a failing `npm ci` prints the end of npm's log into the build output.
+
 Caching (`server/src/static.ts`): the page is `no-cache`, Vite bundles are immutable, and the ~1900 sprite PNGs stay a day at Cloudflare and an hour in the browser, because pulling them through the Starlink uplink makes the first load slow. If a deploy changes existing sprite files, purge the Cloudflare cache for the zone (Caching → Purge Everything) or they stay stale for up to a day.
 
 ## Check

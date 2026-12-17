@@ -9,8 +9,10 @@ COPY client/package.json client/
 COPY server/package.json server/
 # The home uplink is slow and sometimes stalls a download (npm then dies with "Exit handler never
 # called"): retry fetches, and keep the npm cache between builds so a rerun needs little network.
+# On failure the end of npm's own log goes to the build output (it lives in the cache mount).
 RUN --mount=type=cache,target=/root/.npm \
-  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 \
+  || { for log in /root/.npm/_logs/*-debug-0.log; do :; done; tail -n 40 "$log"; exit 1; }
 
 COPY shared shared
 COPY client client
