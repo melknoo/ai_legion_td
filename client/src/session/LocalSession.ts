@@ -92,7 +92,11 @@ export class LocalSession implements Session {
   }
 
   private step(): GameEvent[] {
-    for (let p = this.firstBot; p < this.game.players.length; p++) for (const cmd of botCommands(this.game, p)) this.game.apply(cmd);
+    for (let p = this.firstBot; p < this.game.players.length; p++) {
+      const commands = botCommands(this.game, p);
+      const acted = commands.map(cmd => this.game.apply(cmd)).some(result => result.ok);
+      if (this.game.campaign?.manual && this.game.phase === 'build' && !acted) this.game.endBuildPhase();
+    }
     this.prev.clear();
     for (const u of this.game.units.values()) this.prev.set(u.id, { x: u.x, y: u.y, area: u.area });
     return this.game.tick();

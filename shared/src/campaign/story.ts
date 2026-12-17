@@ -1,3 +1,4 @@
+import type { RunMods } from './rules.ts';
 import { isFinale } from './map.ts';
 import { pack } from './pack.ts';
 
@@ -29,6 +30,12 @@ export interface PackStory {
   acts: Record<number, ActStory>;
   finale?: ActStory;
   won: StoryLine[];
+  /** A story decision between two acts, with a consequence on the road and at home. */
+  fork?: {
+    after: number;
+    title: string;
+    choices: { label: string; benefit: string; mods: Partial<RunMods>; response: StoryLine; ending: StoryLine }[];
+  };
 }
 
 /** The dialogue box: lines of this many characters. */
@@ -81,5 +88,5 @@ export function storyFor(lines: readonly StoryLine[], rescue: 'forge' | 'post' |
 /** Every scene of this build, for checks. */
 export function allStory(): StoryLine[] {
   const acts = [ACT_1, ...Object.values(pack().story?.acts ?? {}), ...(pack().story?.finale ? [pack().story!.finale!] : [])];
-  return [...acts.flatMap((a) => [...a.intro, ...a.boss, ...a.cleared]), ...endingStory(true), ...LOST];
+  return [...acts.flatMap((a) => [...a.intro, ...a.boss, ...a.cleared]), ...endingStory(true), ...(pack().story?.fork?.choices.flatMap(c => [c.response, c.ending]) ?? []), ...LOST];
 }

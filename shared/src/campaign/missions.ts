@@ -24,8 +24,8 @@ const villageMissions: Mission[] = [
     carts: { count: 3, gold: 15 },
   },
   {
-    wave: 3, rescue: 'forge', title: 'THE LAST INGOT', objective: 'SPEND BEFORE WAVE 3. HOLD TWO WAVES FOR A PIP RANK.',
-    speaker: { face: 'hearthsmith', name: 'ORIN / THE BRIDGE', text: 'I CAN REFIT PIP HERE. ONCE THE BRIDGE GOES UP, THE SUPPLY WAGON CANNOT REACH US. SPEND NOW. WAVE FOUR IS FORMATION ONLY.' },
+    wave: 3, rescue: 'forge', title: 'THE LAST INGOT', objective: 'SPEND BEFORE W3. WIN A PIP RANK AND -4 BOSS ARMOR.',
+    speaker: { face: 'hearthsmith', name: 'ORIN / THE BRIDGE', text: 'I CAN REFIT PIP AND CAST ARMOR-PIERCING TIPS. HOLD THE BRIDGE. SPEND NOW. WAVE FOUR IS FORMATION ONLY.' },
     rule: 'siege', reward: { rank: 1 },
   },
   {

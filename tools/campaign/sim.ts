@@ -66,6 +66,9 @@ if (!process.argv.includes('--demo') && fs.existsSync(fullEntry)) {
 const finale = pack().finale;
 if (finale?.boss && knob('marshal-hp') > 0) usePack({ ...pack(), finale: { ...finale, boss: { ...finale.boss, hp: knob('marshal-hp') } } });
 else if (finale && !finale.boss && knob('finale') > 0) usePack({ ...pack(), finale: { ...finale, count: knob('finale') } });
+// Compare several boss health pools with the exact same arriving armies and random seeds.
+const trials = process.argv.find(a => a.startsWith('--compare-hp='))?.slice(13).split(',').map(Number).filter(n => n > 0) ?? [];
+const comparisons = new Map(trials.map(hp => [hp, 0]));
 const builders = which === 'all' ? campaignBuilders(D) : [which];
 
 const hpShare = (run: RunState) => run.army.king.hp / kingMax(run, D);
@@ -152,6 +155,18 @@ function playRun(builder: string, seed: number): string {
       if (node.kind === 'boss') bossHp = hpShare(run);
       run = enterNode(run, D, node.id);
     } else if (run.status === 'battle') {
+      const normal = pack();
+      const f = normal.finale;
+      if (f?.boss && run.act > normal.acts) {
+        try {
+          for (const [hp, wins] of comparisons) {
+            usePack({ ...normal, finale: { ...f, boss: { ...f.boss, hp } } });
+            if (fight(run).run.status === 'won') comparisons.set(hp, wins + 1);
+          }
+        } finally {
+          usePack(normal);
+        }
+      }
       ({ run, lastWave } = fight(run));
     } else if (run.status === 'reward') {
       const reward = run.rewards[0]!;
@@ -172,7 +187,7 @@ function playRun(builder: string, seed: number): string {
     } else if (run.status === 'rest') {
       run = rest(run, D, hpShare(run) < 0.7 ? 'heal' : 'train');
     } else if (run.status === 'act') {
-      run = nextAct(run);
+      run = nextAct(run, process.argv.includes('--second-choice') ? 1 : 0);
     } else if (run.status === 'event') {
       // The first choice the run can pay for (the last one is always "walk on").
       const def = eventDef(run.event!.id)!;
@@ -207,6 +222,7 @@ for (const builder of builders) {
   }
 }
 console.log(`\n${won}/${total} runs won (${Math.round((won / total) * 100)}%)${HARD ? ' on hard' : ''}`);
+for (const [hp, wins] of comparisons) console.log(`HP ${hp}: ${wins}/${total}`);
 const stages = pack().acts + (pack().finale ? 1 : 0);
 if (stages > 1) {
   const label = (stage: number) => (stage > pack().acts ? 'finale' : `act ${stage}`);

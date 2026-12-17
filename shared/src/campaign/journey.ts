@@ -12,6 +12,7 @@ export interface Journey {
   rank: number;
   report?: string;
   facility?: number;
+  decision?: number;
   supplies: { lumber: number; workers: number };
 }
 
@@ -37,7 +38,7 @@ export function depart(run: RunState, origin: { rescue: Rescue; pip?: PipForm; f
   if (!forge) run.army.units.push({ owner: 0, col: 0, row: 4, def: 'brass-captain', invested: 0 });
   // Cheap or support-heavy starting pairs fill the first farm before they can
   // field a balanced formation. Two reserve beds buy time for the first harvest.
-  if (['tinker', 'feral', 'order', 'spectral'].includes(run.builder)) me.foodCap += 2;
+  if (['tinker', 'feral', 'spectral'].includes(run.builder)) me.foodCap += 2;
   me.gold = 60;
   me.workers = me.lumber = 0;
   departure(run.map);
@@ -48,6 +49,13 @@ export function journeyData(run: RunState, base: GameData): GameData {
   if (!run.journey) return base;
   const units = { ...base.units };
   if (run.journey.rescue === 'forge') {
+    // The bridge ingot supplies armour-piercing heads for the rest of the march.
+    if (run.stats.waves >= 4) {
+      for (const { creep } of base.waves) {
+        const u = units[creep]!;
+        if (u.boss) units[creep] = { ...u, armor: Math.max(0, u.armor - 4) };
+      }
+    }
     const upgrades = new Set(Object.values(units).flatMap(u => u.upgradesTo ?? []));
     for (const id of upgrades) {
       const u = units[id]!;

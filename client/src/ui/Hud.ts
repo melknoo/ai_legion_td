@@ -130,6 +130,7 @@ export class Hud {
   private hover: Hover | null = null;
   private readonly topText: Phaser.GameObjects.BitmapText;
   private readonly bossTitle?: Phaser.GameObjects.BitmapText;
+  private readonly roadHint?: Phaser.GameObjects.BitmapText;
   private readonly watchHint?: Phaser.GameObjects.BitmapText;
   /** Classic build phase: the wave counter doubles as the READY button. */
   private readonly readyButton?: { bg: Phaser.GameObjects.Image; check: Phaser.GameObjects.Image; textures: Record<'slot' | 'slotHover' | 'slotActive', string> };
@@ -243,6 +244,9 @@ export class Hud {
       wisps: scene.add.bitmapText(RES_X + 113, 4, FONT, ''),
     };
 
+    if (game.campaign?.marching || game.campaign?.order === 'siege') {
+      this.roadHint = scene.add.bitmapText(SLOT.x + 2, HUD_Y + 38, FONT, '').setLineSpacing(4).setTint(0xffe697).setDepth(1);
+    }
     if (watch) {
       for (const key of ['lumber', 'income', 'food', 'wisps'] as const) this.res[key].setVisible(false);
       this.watchHint = scene.add.bitmapText(SLOT.x + 2, HUD_Y + 34, FONT, '').setLineSpacing(4).setTint(0xffe697).setDepth(1);
@@ -426,6 +430,10 @@ export class Hud {
       if (active) this.hand.setVisible(true).setPosition(slot.root.x + 2, slot.root.y + 12);
     });
 
+    if (this.roadHint) {
+      const hint = formationOnly ? 'MOVE TROOPS ONLY.\nTHEN PRESS GO.' : g.campaign?.marching ? 'PIP / SELECT AND\nMOVE. GO TO START.' : '';
+      this.roadHint.setText(build && s.slotMode === 'build' ? hint : '');
+    }
     if (this.watchHint) {
       const first = g.wave === 1 && me.gold > 0;
       const moving = canReposition(g) && s.selectedUnit !== null && g.units.get(s.selectedUnit)?.cell;
@@ -652,7 +660,7 @@ export class Hud {
     const refund = u.fresh ? u.invested : Math.floor(u.invested * g.data.rules.sellRefund);
     // Summoned helpers have no grid cell: they leave at the end of the wave.
     const summoned = u.kind === 'fighter' && !u.cell;
-    const note = u.pip && g.campaign?.manual ? `PIP / RANK ${(g.campaign.pipRank ?? 0) + 1}` : g.campaign && (u.pip || !u.invested) && u.kind === 'fighter' ? 'ON WATCH DUTY' : u.leaked ? 'LEAKED!' : summoned ? 'SUMMONED: GONE AFTER\nTHE WAVE' : u.kind === 'fighter' && u.owner === this.player && g.phase !== 'build' ? `SELL {coin}${refund} LATER` : '';
+    const note = u.pip && g.campaign?.pipRank !== undefined ? `PIP / RANK ${(g.campaign.pipRank ?? 0) + 1}` : g.campaign && (u.pip || !u.invested) && u.kind === 'fighter' ? 'ON WATCH DUTY' : u.leaked ? 'LEAKED!' : summoned ? 'SUMMONED: GONE AFTER\nTHE WAVE' : u.kind === 'fighter' && u.owner === this.player && g.phase !== 'build' ? `SELL {coin}${refund} LATER` : '';
     const compare: Role = u.kind === 'fighter' ? 'fighter' : u.kind === 'king' ? 'none' : 'attacker';
     this.showUnit(u.def, `${role} ${Math.ceil(u.hp)}/${u.maxHp}`, compare, note, u);
   }

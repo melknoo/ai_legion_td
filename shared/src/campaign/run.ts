@@ -421,9 +421,14 @@ export function chooseReward(run: RunState, base: GameData, pick: number | null,
 }
 
 /** After an act's boss and its rewards: on to the next act's map, or the stop before the finale. */
-export function nextAct(run: RunState): RunState {
+export function nextAct(run: RunState, decision?: number): RunState {
   if (run.status !== 'act') return run;
   const next = clone(run);
+  const fork = pack().story?.fork;
+  if (next.journey && fork?.after === run.act) {
+    if (decision === undefined || !fork.choices[decision]) return run;
+    next.journey.decision = decision;
+  }
   next.act++;
   next.map = generateAct(next.seed, next.act);
   next.at = null;

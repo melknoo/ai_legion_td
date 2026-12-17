@@ -88,7 +88,7 @@ export class UiScene extends Phaser.Scene {
       new MiniButton(this, { x: TOP_BUTTONS_RIGHT - 2 * size - 3, y, size, touchPad: 2, text: 'P', onClick: () => pause(), onHover: () => {} });
     }
     // Who you are and what to do; the tips start once it is closed.
-    this.intro = link.game.campaign?.watch || link.game.campaign?.manual ? null : new IntroCard(this, link.game, link.player, () => this.openHelp(), link.notice);
+    this.intro = link.game.campaign?.watch || (link.game.campaign?.pipRank !== undefined && !link.notice) ? null : new IntroCard(this, link.game, link.player, () => this.openHelp(), link.notice);
   }
 
   override update(): void {

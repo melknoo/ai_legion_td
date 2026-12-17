@@ -37,6 +37,14 @@ export function contentProblems(base: GameData): string[] {
   if (p.acts * ACT_WAVES > base.waves.length) bad(`pack: ${p.acts} acts need ${p.acts * ACT_WAVES} waves`);
   if (p.finale && !base.waves[p.finale.wave - 1]) bad(`pack: no finale wave ${p.finale.wave}`);
 
+  const fork = p.story?.fork;
+  if (fork) {
+    if (fork.choices.length !== 2 || fork.after < 1 || fork.after >= p.acts) bad('story fork needs two options between acts');
+    if (fork.title.length > 26) bad('story fork title too long');
+    for (const c of fork.choices) {
+      if (c.label.length > 22 || !fits(c.benefit, { width: 23, lines: 5 })) bad('story choice does not fit: ' + c.label);
+    }
+  }
   if (p.finale?.boss) {
     const { stages } = p.finale.boss;
     if (p.finale.count !== 1 || stages[0]?.at !== 1) bad('finale needs one boss and an opening stage');

@@ -299,7 +299,7 @@ export class BattleScene extends Phaser.Scene {
           ? this.add.bitmapText(slot.x + LANE.leakX * SCALE - 2, slot.y + slot.h / 2, FONT, game.campaign?.watch ? 'TO GATE' : 'TO KING').setOrigin(1, 0.5).setScale(LABEL_SCALE).setTint(0xff9090).setDepth(2)
           : undefined,
     }));
-    if (game.campaign?.watch || game.campaign?.manual) {
+    if (game.campaign?.watch || game.campaign?.pipRank !== undefined) {
       this.pipLabel = this.add.bitmapText(0, 0, FONT, 'PIP').setOrigin(0.5, 1).setScale(LABEL_SCALE).setTint(0xffde71).setDepth(9998).setVisible(false);
     }
     this.grid = this.add.graphics().setDepth(1);

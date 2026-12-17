@@ -141,6 +141,8 @@ export function village(scene: Phaser.Scene, run?: VillageView): Phaser.GameObje
     }
   }
   if (built >= 5) {
+    rect(64, 81, 38, 13, 0x53334c);
+    rect(76, 80, 14, 14, 0x211936);
     house(62, 58, 0x4c7197, true);
     rect(76, 55, 14, 6, 0xffdf96);
     rect(82, 55, 2, 7, 0x664059);

@@ -631,6 +631,9 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     if (run.watch) return this.showWatch();
     if (run.status === 'won' || run.status === 'lost') return this.showEnd();
     this.drawMap();
+    const decision = run.journey?.decision;
+    const fork = pack().story?.fork;
+    if (run.at === null && decision !== undefined && fork?.choices[decision] && this.tellOnce('decision', [fork.choices[decision]!.response], () => this.showRun())) return;
     // An act opens with its scene, over the fresh map.
     if (run.status === 'map' && run.at === null && this.tellOnce(`intro-${run.act}`, actStory(run.act)?.intro, () => this.showRun())) return;
     if (run.journey && run.status === 'reward' && run.wave === 3 && this.tellOnce('camp', [
@@ -869,7 +872,12 @@ export class CampaignScene extends Phaser.Scene implements HubView {
 
   /** Side panel text, wrapped to its width. */
   private setInfo(s: string): void {
-    this.info?.setText(s.split('\n').flatMap((l) => wrap(l, 20)).join('\n'));
+    const lines = s.split('\n').flatMap(l => wrap(l, 19));
+    if (this.info) {
+      this.info.setText(lines.join('\n')).setLineSpacing(lines.length > 6 ? 1 : 3).setScale(1);
+      const available = SIDE.y + SIDE.h - 6 - this.info.y;
+      if (this.info.height > available) this.info.setScale(available / this.info.height);
+    }
   }
 
   private drawSide(): void {
@@ -894,8 +902,8 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       bindPress(img, { onClick: () => this.setInfo(info), onHover: (over) => over && this.setInfo(info) });
     });
     const marker = run.journey ? 'PIP R' + (run.journey.rank + 1) : 'WISPS ' + me.workers;
-    this.text(x + 8, y + 152, `UNITS ${run.army.units.length}  ${marker}`, DIM);
-    this.info = this.text(x + 8, y + 166, '');
+    this.text(x + 8, y + 148, `UNITS ${run.army.units.length}  ${marker}`, DIM);
+    this.info = this.text(x + 8, y + 161, '');
     this.setInfo(run.status === 'map' ? (TOUCH ? 'TAP A GLOWING NODE' : 'PICK A GLOWING NODE (ARROWS, ENTER)') : '');
   }
 
@@ -1014,7 +1022,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const start = reward.kind === 'draft' && run.army.players[0]!.fighters.length === 0;
     this.blocker(depth);
     const h = reward.kind === 'draft' ? 168 : 130;
-    this.window(40, 30, 400, h + 52, depth);
+    this.window(40, 30, 400, h + 60, depth);
     const title = start ? 'CHOOSE YOUR FIRST FIGHTER' : reward.kind === 'draft' ? 'CHOOSE A FIGHTER' : 'CHOOSE A RELIC';
     this.text(56, 40, title, GOLD, depth);
     const full = reward.kind === 'draft' && run.army.players[0]!.fighters.length >= ROSTER_CAP;
@@ -1094,7 +1102,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       bindPress(face, { onClick: () => focus(i), onHover: over => over && focus(i) });
     });
     focus(0);
-    const map = run.returnTo === 'act' ? nextAct({ ...run, status: 'act' }) : { ...run, status: 'map' as const };
+    const map = run.returnTo === 'act' ? nextAct({ ...run, status: 'act' }, 0) : { ...run, status: 'map' as const };
     const fights = reachable(map).flatMap(n => nodeWaves(map, n) ?? []);
     const enemies = [...new Set(fights)].map(w => upper(data.units[data.waves[w - 1]!.creep]!.name));
     this.text(12, 230, enemies.length ? 'AHEAD  ' + enemies.join(' / ') : 'NEXT STOP  ' + [...new Set(reachable(map).map(n => NODE_NAME[n.kind]))].join(' / '), DIM);
@@ -1152,7 +1160,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
         ? [upper(relicDef(o.relic)?.name ?? o.relic), relicDef(o.relic)?.text ?? '']
         : o.kind === 'heal'
           ? ['HEALING', `KING +${Math.round(SHOP_HEAL * 100)}% HP`]
-          : ['RECRUIT', 'CHOOSE 1 OF 3 FIGHTERS'];
+          : ['RECRUIT', 'CHOOSE A FIGHTER'];
     // The offers as cards; lifting a curse (always the last offer) is a button below them.
     const cleanse = run.shop.findIndex((o) => o.kind === 'cleanse');
     this.cards(
@@ -1268,6 +1276,19 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const last = run.act >= pack().acts;
     const depth = OVERLAY_DEPTH;
     this.blocker(depth);
+    const fork = pack().story?.fork;
+    if (run.journey && fork?.after === run.act) {
+      this.window(12, 38, 456, 190, depth);
+      this.text(240, 52, fork.title, GOLD, depth).setOrigin(0.5, 0).setScale(2);
+      this.text(240, 76, 'ACT CLEARED / PIP +150 HP AND +15 DAMAGE', DIM, depth).setOrigin(0.5, 0);
+      this.cards(100, 208, 100, fork.choices.length, (i, x, y) => {
+        const c = fork.choices[i]!;
+        this.text(x + 10, y + 14, c.label, GOLD, depth + 2);
+        this.text(x + 10, y + 36, wrap(c.benefit, 23).join('\n'), 0xffffff, depth + 2);
+      }, i => this.take(nextAct(run, i)));
+      this.keys.ESC = () => this.toTitle();
+      return;
+    }
     this.window(100, 70, 280, 120, depth);
     this.keep(this.add.bitmapText(VIEW_W / 2, 92, FONT, `ACT ${run.act} CLEARED!`).setOrigin(0.5).setScale(2).setTint(0xffd060).setDepth(depth));
     const ahead = actStory(run.act + 1)?.name;
@@ -1316,7 +1337,11 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.keys.ESC = () => this.toTitle();
     if (!this.endingTold) {
       this.endingTold = true;
-      this.dialog(endingStory(won), () => {});
+      const lines = [...endingStory(won)];
+      const pick = run.journey?.decision;
+      const ending = pick === undefined ? undefined : pack().story?.fork?.choices[pick]?.ending;
+      if (won && ending) lines.splice(-1, 0, ending);
+      this.dialog(lines, () => {});
     }
   }
 }

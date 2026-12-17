@@ -3,7 +3,7 @@ import { LEGION_DATA as D } from '../data/legion.ts';
 import { Game } from '../sim/game.ts';
 import { assignFacility } from './village.ts';
 import { settleRun } from './meta.ts';
-import { runMods } from './ops.ts';
+import { runMods, runData } from './ops.ts';
 import { newProfile, parseProfile, withRun } from './profile.ts';
 import { chooseReward, enterNode, finishBattle, newRun, newWatch, nodeBattle, parseRun, reachable, type RunState } from './run.ts';
 
@@ -70,6 +70,8 @@ describe('The Long Road', () => {
     expect(game.apply({ type: 'reposition', player: 0, unitId: pip.id, col: 2, row: 4 }).ok).toBe(true);
     const result = { won: true, state: game.campaignState(), leaks: 2 };
     const after = finishBattle(started, D, result);
+    const ignis = D.units['warlord-ignis']!;
+    expect(runData(after, D).units[ignis.id]!.armor).toBe(rescue === 'forge' ? Math.max(0, ignis.armor - 4) : ignis.armor);
     expect(after.journey?.rank).toBe(rescue === 'forge' ? 1 : 0);
     expect(after.army.players[0]!.fighters.includes('brass-captain')).toBe(rescue === 'post');
     expect(finishBattle(after, D, result)).toBe(after);
