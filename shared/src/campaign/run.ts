@@ -356,6 +356,11 @@ function settleRewards(run: RunState): void {
   run.status = run.rewards.length ? 'reward' : run.returnTo;
 }
 
+/** Shared by the draft screen and the actual payout. */
+export function skipLumber(run: RunState): number {
+  return SKIP_LUMBER + runMods(run).skipLumber;
+}
+
 /**
  * Takes the current reward. `pick` = option index, or null to skip (a skipped draft pays lumber).
  * A draft into a full roster needs `replace`: the roster fighter to drop (built units stay).
@@ -370,7 +375,7 @@ export function chooseReward(run: RunState, base: GameData, pick: number | null,
   const me = next.army.players[0]!;
   next.rewards.shift();
   if (pick === null) {
-    if (reward.kind === 'draft') me.lumber += SKIP_LUMBER + runMods(next).skipLumber;
+    if (reward.kind === 'draft') me.lumber += skipLumber(next);
   } else if (reward.kind === 'draft') {
     const id = reward.options[pick]!;
     if (me.fighters.length >= ROSTER_CAP) {

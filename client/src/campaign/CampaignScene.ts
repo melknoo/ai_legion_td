@@ -14,7 +14,8 @@ import {
   CHOICE_TEXT,
   SCENE_TEXT,
   SHOP_HEAL,
-  SKIP_LUMBER,
+  skipLumber,
+  LANE,
   SLOTS,
   STORY_TEXT,
   actStory,
@@ -122,6 +123,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
   private focus = 0;
   /** Reward/shop/rest cards: which one the keyboard points at. */
   private cardFocus = 0;
+  private rewardPage = 0;
   /** Slot screen: which slot the keyboard points at. */
   private slotFocus = lastSlot() - 1;
   /** The opened slot held a run from a build this one can't read (said once on the start screen). */
@@ -144,6 +146,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
 
   init(data?: { run?: RunState }): void {
     this.run = data?.run ?? null;
+    this.rewardPage = this.cardFocus = 0;
   }
 
   create(): void {
@@ -837,7 +840,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
   }
 
   private fighterInfo(id: string): string {
-    const u = D.units[id]!;
+    const u = runData(this.run!, D).units[id]!;
     const from = builderOf(id);
     const kind = u.attack.range > MELEE_RANGE ? 'RANGED' : 'MELEE';
     const abilities = (u.abilities ?? []).map(describeAbility).join('\n');
@@ -852,7 +855,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     saveRun(next);
     if (next.status !== 'battle') return this.showRun();
     // The act's boss has a word first.
-    if (node.kind !== 'boss' || !this.tellOnce(`boss-${next.act}`, actStory(next.act)?.boss, () => this.toBattle())) this.toBattle();
+    if (next.watch || node.kind !== 'boss' || !this.tellOnce(`boss-${next.act}`, actStory(next.act)?.boss, () => this.toBattle())) this.toBattle();
   }
 
   private toBattle(): void {
@@ -910,7 +913,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
   }
 
   private fighterCard(id: string, x: number, y: number, w: number, depth: number): void {
-    const u = D.units[id]!;
+    const u = runData(this.run!, D).units[id]!;
     const own = builderOf(id)?.id === this.run!.builder;
     this.keep(this.add.image(x + Math.round((w - 38) / 2), y + 8, facesetKey(id)).setOrigin(0, 0).setDepth(depth));
     const lines = [
@@ -948,20 +951,86 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.text(56, 40, title, GOLD, depth);
     const full = reward.kind === 'draft' && run.army.players[0]!.fighters.length >= ROSTER_CAP;
     if (full) this.text(56, 52, 'ROSTER FULL: YOU WILL DROP ONE', BAD, depth);
-    const w = 120;
+    // Three cards fit. Keep the page and focus when inspecting or cancelling.
+    const pages = Math.ceil(reward.options.length / 3);
+    const offset = Math.min(this.rewardPage, pages - 1) * 3;
+    const ids = reward.options.slice(offset, offset + 3);
+    const changePage = () => {
+      this.rewardPage = (this.rewardPage + 1) % pages;
+      this.cardFocus = 0;
+      this.showRun();
+    };
     this.cards(
-      62,
-      w,
-      h,
-      reward.options.length,
-      (i, x, y) => (reward.kind === 'draft' ? this.fighterCard(reward.options[i]!, x, y, w, depth + 2) : this.relicCard(reward.options[i]!, x, y, depth + 2)),
-      (i) => (full ? this.replaceOverlay(i) : this.take(chooseReward(run, D, i))),
+      62, 120, h, ids.length,
+      (i, x, y) => reward.kind === 'draft' ? this.fighterCard(ids[i]!, x, y, 120, depth + 2) : this.relicCard(ids[i]!, x, y, depth + 2),
+      (i) => full ? this.replaceOverlay(offset + i) : this.take(chooseReward(run, D, offset + i)),
     );
+    const bottom = 62 + h + 4;
+    this.button(50, bottom, 105, TOUCH ? 'ARMY' : 'ARMY (UP)', () => this.inspectArmy(), depth + 2);
+    this.keys.UP = () => this.inspectArmy();
+    if (pages > 1) {
+      this.button(312, bottom, 118, `MORE ${this.rewardPage + 1}/${pages}${TOUCH ? '' : ' (DN)'}`, changePage, depth + 2);
+      this.keys.DOWN = changePage;
+    }
     if (!start) {
-      const label = reward.kind === 'draft' ? `SKIP (+${SKIP_LUMBER} LUMBER)` : 'SKIP';
-      this.button(VIEW_W / 2 - 70, 62 + h + 4, 140, label, () => this.take(chooseReward(run, D, null)), depth + 2);
+      const label = reward.kind === 'draft' ? `SKIP (+${skipLumber(run)} WOOD)` : 'SKIP';
+      this.button(162, bottom, 144, label, () => this.take(chooseReward(run, D, null)), depth + 2);
       this.keys.S = () => this.take(chooseReward(run, D, null));
     }
+  }
+
+  /** Read-only snapshot. Returning doesn't consume or reroll a reward. */
+  private inspectArmy(): void {
+    this.clear();
+    const run = this.run!;
+    const data = runData(run, D);
+    const me = run.army.players[0]!;
+    const units = run.army.units;
+    const back = () => this.showRun();
+    this.window(2, 2, 476, 266);
+    this.text(12, 12, `FORMATION   ${units.length} DEPLOYED   ${me.gold} GOLD`, GOLD);
+    this.button(364, 7, 104, 'BACK', back);
+    const grid = this.keep(this.add.graphics());
+    for (let row = 0; row < LANE.gridRows; row++) {
+      for (let col = 0; col < LANE.gridCols; col++) {
+        grid.fillStyle((row + col) % 2 ? 0x262e53 : 0x303f65).fillRect(12 + 21 * col, 32 + 21 * row, 20, 20);
+      }
+    }
+    this.text(236, 32, 'BUILD ROSTER', GOLD);
+    const detail = this.text(236, 148, '');
+    const cursor = this.keep(this.add.graphics());
+    const entries = [
+      ...me.fighters.map((id, i) => ({ id, x: 236 + i % 5 * 46, y: 46 + Math.floor(i / 5) * 44, size: 38, pip: false })),
+      ...[...units].sort((a, b) => a.row - b.row || a.col - b.col).map(u => ({ id: u.def, x: 12 + u.col * 21, y: 32 + u.row * 21, size: 20, pip: !!u.pip })),
+    ];
+    let current = 0;
+    const focus = (i: number) => {
+      if (!entries.length) return;
+      current = (i + entries.length) % entries.length;
+      const { x, y, size, id, pip } = entries[current]!;
+      const u = data.units[id]!;
+      cursor.clear().lineStyle(2, GOLD).strokeRect(x - 1, y - 1, size + 2, size + 2);
+      const n = units.filter(v => v.def === id).length;
+      detail.setText([
+        (pip ? 'PIP / ' : '') + upper(u.name, 20),
+        `${n} PLACED   ${u.goldCost ?? 0} GOLD`,
+        `${u.hp} HP   ${u.attack.damage.join('-')} DMG`,
+        ATTACK_INFO[u.attack.type].name + ' / ' + ARMOR_INFO[u.armorType].name,
+        ...(u.abilities ?? []).slice(0, 2).map(a => upper(describeAbility(a), 28)),
+      ].join('\n'));
+    };
+    entries.forEach(({ x, y, size, id, pip }, i) => {
+      const face = this.keep(this.add.image(x, y, facesetKey(id)).setOrigin(0, 0).setDisplaySize(size, size).setInteractive());
+      if (pip) grid.lineStyle(1, GOLD).strokeRect(x - 1, y - 1, size + 2, size + 2);
+      bindPress(face, { onClick: () => focus(i), onHover: over => over && focus(i) });
+    });
+    focus(0);
+    const map = run.returnTo === 'act' ? nextAct({ ...run, status: 'act' }) : { ...run, status: 'map' as const };
+    const fights = reachable(map).flatMap(n => nodeWaves(map, n) ?? []);
+    const enemies = [...new Set(fights)].map(w => upper(data.units[data.waves[w - 1]!.creep]!.name));
+    this.text(12, 230, enemies.length ? 'AHEAD  ' + enemies.join(' / ') : 'NEXT STOP  ' + [...new Set(reachable(map).map(n => NODE_NAME[n.kind]))].join(' / '), DIM);
+    this.text(12, 246, TOUCH ? 'TAP A PORTRAIT TO INSPECT' : 'LEFT / RIGHT TO INSPECT    ENTER TO RETURN', GOLD);
+    this.keys = { LEFT: () => focus(current - 1), RIGHT: () => focus(current + 1), ENTER: back, SPACE: back, ESC: back, UP: back };
   }
 
   /** Full roster: which fighter makes room (its built units stay on the grid). */
@@ -973,21 +1042,29 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.window(60, 60, 360, 150, depth);
     this.text(76, 70, 'DROP WHICH FIGHTER?', GOLD, depth);
     this.text(76, 82, 'BUILT ONES STAY ON THE GRID.', DIM, depth);
+    let selected = 0;
+    const outline = this.keep(this.add.graphics().setDepth(depth + 1));
+    const select = (i: number) => {
+      selected = (i + me.fighters.length) % me.fighters.length;
+      outline.clear().lineStyle(2, GOLD).strokeRect(75 + selected % 5 * 66, 97 + Math.floor(selected / 5) * 46, 40, 40);
+    };
+    const drop = () => this.take(chooseReward(run, D, pick, me.fighters[selected]));
+    select(0);
     me.fighters.forEach((id, i) => {
       const x = 76 + (i % 5) * 66;
       const y = 98 + Math.floor(i / 5) * 46;
       const face = this.keep(this.add.image(x, y, facesetKey(id)).setOrigin(0, 0).setDepth(depth).setInteractive({ useHandCursor: true }));
       this.text(x, y + 38, upper(D.units[id]!.name, 7), 0xffffff, depth);
-      bindPress(face, { onClick: () => this.take(chooseReward(run, D, pick, id)) });
+      bindPress(face, { onClick: () => { select(i); drop(); }, onHover: over => over && select(i) });
     });
     this.button(VIEW_W / 2 - 40, 190, 80, 'CANCEL', () => this.showRun(), depth);
-    this.keys = { ESC: () => this.showRun() };
+    this.keys = { ESC: () => this.showRun(), LEFT: () => select(selected - 1), RIGHT: () => select(selected + 1), UP: () => select(selected - 5), DOWN: () => select(selected + 5), ENTER: drop, SPACE: drop };
   }
 
   private take(next: RunState): void {
     if (next === this.run) return sfx(this, 'error');
     sfx(this, 'upgrade');
-    this.cardFocus = 0;
+    this.rewardPage = this.cardFocus = 0;
     this.commit(next);
   }
 

@@ -160,9 +160,9 @@ export interface UnitState {
   expiresAtMs?: number;
 }
 
-/** After the rescue the player can rearrange the watch between fights. */
+/** The watch teaches regrouping after the rescue. Keep it throughout the road. */
 export function canReposition(game: GameView): boolean {
-  return !!game.campaign?.watch && game.wave >= 4 && game.phase === 'build';
+  return !!game.campaign && (!game.campaign.watch || game.wave >= 4) && game.phase === 'build';
 }
 
 export type Command =
