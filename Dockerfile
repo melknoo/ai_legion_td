@@ -7,7 +7,10 @@ COPY package.json package-lock.json tsconfig.base.json ./
 COPY shared/package.json shared/
 COPY client/package.json client/
 COPY server/package.json server/
-RUN npm ci --ignore-scripts
+# The home uplink is slow and sometimes stalls a download (npm then dies with "Exit handler never
+# called"): retry fetches, and keep the npm cache between builds so a rerun needs little network.
+RUN --mount=type=cache,target=/root/.npm \
+  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
 
 COPY shared shared
 COPY client client
