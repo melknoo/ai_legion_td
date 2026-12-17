@@ -59,7 +59,13 @@ export function journeyData(run: RunState, base: GameData): GameData {
     const upgrades = new Set(Object.values(units).flatMap(u => u.upgradesTo ?? []));
     for (const id of upgrades) {
       const u = units[id]!;
-      if (u.goldCost) units[id] = { ...u, goldCost: Math.max(1, Math.round(u.goldCost * 0.9)) };
+      if (u.goldCost) {
+        units[id] = {
+          ...u,
+          goldCost: Math.max(1, Math.round(u.goldCost * 0.9)),
+          armor: u.armor + (run.stats.waves >= 4 ? 1 : 0),
+        };
+      }
     }
   }
   // The escort's cheap front line needs to survive until ranged support arrives.

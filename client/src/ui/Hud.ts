@@ -130,6 +130,7 @@ const SKILL_CROP = { top: 1, height: SLOT.h };
 export class Hud {
   private hover: Hover | null = null;
   private readonly topText: Phaser.GameObjects.BitmapText;
+  private readonly objective?: Phaser.GameObjects.BitmapText;
   private readonly bossTitle?: Phaser.GameObjects.BitmapText;
   private readonly roadHint?: Phaser.GameObjects.BitmapText;
   private readonly watchHint?: Phaser.GameObjects.BitmapText;
@@ -205,6 +206,9 @@ export class Hud {
     scene.add.bitmapText(KING_LABEL_X, game.pve ? 9 : 4, FONT, watch ? 'GATE' : game.pve ? 'KING' : 'MY').setTint(teamColor(myTeam));
     if (!game.pve) scene.add.bitmapText(KING_LABEL_X, 14, FONT, 'FOE').setTint(teamColor(myTeam === 0 ? 1 : 0));
     this.kingBars = scene.add.graphics().setDepth(HUD_GFX_DEPTH);
+    if (game.campaign?.objective) {
+      this.objective = scene.add.bitmapText(240, HUD_Y - 11, FONT, '').setOrigin(0.5, 0).setTint(0xffdf96).setDepth(HUD_GFX_DEPTH + 1);
+    }
     if (game.campaign?.stages) {
       this.bossTitle = scene.add.bitmapText(240, HUD_Y - 15, FONT, '').setOrigin(0.5, 0).setTint(0xffdf96).setDepth(HUD_GFX_DEPTH + 1);
     }
@@ -836,6 +840,18 @@ export class Hud {
     this.topText.setText(`${g.campaign?.watch ? `WATCH ${g.campaign.firstWave}/${g.data.waves.length}` : g.pve ? `WAVE ${g.wave}` : `WAVE ${g.wave}/${g.data.waves.length}`}\n${phase}`);
     const myTeam = g.players[this.player]!.team;
     const bars = this.kingBars.clear();
+    if (this.objective && g.campaign?.objective) {
+      const { title, escorts } = g.campaign.objective;
+      const order = g.campaign.order;
+      const goal = escorts ? Math.max(0, escorts - g.players[this.player]!.leaks) + '/' + escorts + ' SAFE'
+        : order === 'ambush' ? 'NO NEW UNITS'
+        : order === 'night' ? '20S TO BUILD'
+        : g.wave === g.campaign.firstWave ? 'SPEND NOW' : 'MOVE ONLY';
+      const text = title + ' / ' + goal;
+      const half = text.length * 4 + 6;
+      this.objective.setText(text).setVisible(g.phase !== 'over');
+      if (g.phase !== 'over') bars.fillStyle(0x160e27, 0.9).fillRect(240 - half, HUD_Y - 14, half * 2, 14);
+    }
     if (this.bossTitle && g.campaign?.stages) {
       const boss = [...g.units.values()].find(u => u.kind === 'creep' && !u.dead && g.def(u).boss);
       this.bossTitle.setVisible(!!boss);

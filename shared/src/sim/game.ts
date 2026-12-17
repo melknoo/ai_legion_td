@@ -79,6 +79,8 @@ export interface BossStage {
   escort?: { unit: string; count: number };
 }
 
+export const PIP_VETERAN = { hp: 150, damage: 15 } as const;
+
 export interface CampaignConfig {
   stages?: BossStage[];
   /** First and last wave number (1-based) this node plays; clearing the last one wins the node. */
@@ -93,6 +95,7 @@ export interface CampaignConfig {
   marching?: boolean;
   pipRank?: number;
   order?: 'siege' | 'ambush' | 'night';
+  objective?: { title: string; escorts?: number };
   /**
    * King's guard: the most a wave's leaks may cost the king, as a share of his max HP. Once a wave
    * has cost that much, the guard cuts down every creep that reaches him (no bounty). Boss waves
@@ -362,9 +365,10 @@ export class Game implements GameView {
       if (s.pip) {
         u.pip = true;
         const rank = this.campaign?.pipRank ?? 0;
-        u.mods.hp = 150 * rank;
-        u.mods.damage = 15 * rank;
-        u.hp = u.maxHp += u.mods.hp;
+        u.mods.hp = PIP_VETERAN.hp * rank;
+        u.mods.damage = PIP_VETERAN.damage * rank;
+        u.maxHp += u.mods.hp;
+        u.hp = u.maxHp;
       }
     }
     const k = this.data.rules.king;

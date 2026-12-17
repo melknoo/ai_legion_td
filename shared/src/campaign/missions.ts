@@ -25,7 +25,7 @@ const villageMissions: Mission[] = [
   },
   {
     wave: 3, rescue: 'forge', title: 'THE LAST INGOT', objective: 'SPEND BEFORE W3. WIN A PIP RANK AND -4 BOSS ARMOR.',
-    speaker: { face: 'hearthsmith', name: 'ORIN / THE BRIDGE', text: 'I CAN REFIT PIP AND CAST ARMOR-PIERCING TIPS. HOLD THE BRIDGE. SPEND NOW. WAVE FOUR IS FORMATION ONLY.' },
+    speaker: { face: 'hearthsmith', name: 'ORIN / THE BRIDGE', text: 'HOLD THE BRIDGE FOR PIERCING TIPS AND +1 ARMOR ON UPGRADED TROOPS. SPEND NOW. WAVE FOUR IS FORMATION ONLY.' },
     rule: 'siege', reward: { rank: 1 },
   },
   {

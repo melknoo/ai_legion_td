@@ -5,6 +5,7 @@ import {
   DIFFICULTIES,
   LEGION_DATA as D,
   MELEE_RANGE,
+  PIP_VETERAN,
   ROSTER_CAP,
   WATCH_WAVES,
   newWatch,
@@ -763,7 +764,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.text(330, 8, `${me.gold}`);
     this.keep(this.add.image(370, 7, 'icon-log').setOrigin(0, 0));
     this.text(380, 8, `${me.lumber}`);
-    this.button(426, 4, 48, 'MENU', () => this.toTitle());
+    this.button(426, 4, 48, run.journey ? 'HOME' : 'MENU', () => run.journey ? this.showStart() : this.toTitle());
 
     // The act map: row 1 at the bottom, the boss on top.
     this.window(MAP.x, MAP.y, MAP.w, MAP.h);
@@ -823,7 +824,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       this.keys.RIGHT = () => this.setFocus(this.focus + 1, options, frames);
       this.keys.ENTER = this.keys.SPACE = () => this.go(options[this.focus]!);
     }
-    this.keys.ESC = () => this.toTitle();
+    this.keys.ESC = () => run.journey ? this.showStart() : this.toTitle();
   }
 
   /** The act's region and the run's difficulty, for the side panel. */
@@ -1091,10 +1092,11 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       const u = data.units[id]!;
       cursor.clear().lineStyle(2, GOLD).strokeRect(x - 1, y - 1, size + 2, size + 2);
       const n = units.filter(v => v.def === id).length;
+      const rank = pip ? run.journey?.rank ?? 0 : 0;
       detail.setText([
         (pip ? 'PIP / ' : '') + upper(u.name, 20),
         `${n} PLACED   ${u.goldCost ?? 0} GOLD`,
-        `${u.hp} HP   ${u.attack.damage.join('-')} DMG`,
+        `${u.hp + PIP_VETERAN.hp * rank} HP   ${u.attack.damage.map(d => d + PIP_VETERAN.damage * rank).join('-')} DMG`,
         ATTACK_INFO[u.attack.type].name + ' / ' + ARMOR_INFO[u.armorType].name,
         ...(u.abilities ?? []).slice(0, 2).map(a => upper(describeAbility(a), 28)),
       ].join('\n'));
@@ -1327,7 +1329,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       `RELICS         ${run.relics.length}`,
       `RENOWN EARNED  ${lastSettlement()?.renown ?? 0}`,
       '',
-      won ? (demo ? 'THE ROAD GOES ON IN THE FULL GAME.' : 'THE LONG ROAD ENDS HERE. WELL DONE!') : 'EVERY RUN TEACHES SOMETHING.',
+      run.journey ? 'VILLAGE SERVICES OPEN  ' + (profile()?.meta.village ?? 0) : won ? (demo ? 'THE ROAD GOES ON IN THE FULL GAME.' : 'THE LONG ROAD ENDS HERE. WELL DONE!') : 'EVERY RUN TEACHES SOMETHING.',
     ];
     this.window(80, 68, 320, lines.length * 11 + 28);
     this.text(96, 79, lines.join('\n'));
@@ -1335,9 +1337,10 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const more = demo && won;
     if (more) this.button(VIEW_W / 2 - 170, 240, 120, 'THE FULL GAME', () => openLink(STORE_URL)).setActive(true);
     this.button(VIEW_W / 2 - (more ? 40 : 110), 240, 100, 'NEW RUN', () => this.showBuilders(!run.journey));
-    this.button(VIEW_W / 2 + (more ? 70 : 10), 240, 100, 'MENU', () => this.toTitle());
+    const home = () => run.journey ? this.showStart() : this.toTitle();
+    this.button(VIEW_W / 2 + (more ? 70 : 10), 240, 100, run.journey ? 'VILLAGE' : 'MENU', home);
     this.keys.ENTER = this.keys.SPACE = () => this.showBuilders(!run.journey);
-    this.keys.ESC = () => this.toTitle();
+    this.keys.ESC = home;
     if (!this.endingTold) {
       this.endingTold = true;
       const lines = [...endingStory(won)];

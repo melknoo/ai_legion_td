@@ -24,6 +24,9 @@ describe('The Long Road', () => {
     w.status = 'won';
     w.army.units.push({ owner: 0, def: 'cog-templar', row: 3, col: 2, pip: true, invested: 150 });
     const first = withRun(newProfile('', 0), w);
+    const old = JSON.parse(JSON.stringify(first));
+    delete old.meta.watch.pip;
+    expect(parseProfile(JSON.stringify(old)).profile!.meta.watch.pip).toBe('cog-templar');
     const replay = withRun(first, { ...w, watch: { barricades: 0, rescue: 'post' }, status: 'lost' });
     expect(parseProfile(JSON.stringify(replay)).profile!.meta.watch).toEqual({ cleared: true, rescue: 'forge', pip: 'cog-templar' });
   });
@@ -70,6 +73,8 @@ describe('The Long Road', () => {
     expect(game.apply({ type: 'reposition', player: 0, unitId: pip.id, col: 2, row: 4 }).ok).toBe(true);
     const result = { won: true, state: game.campaignState(), leaks: 2 };
     const after = finishBattle(started, D, result);
+    const veteran = D.units.gearknight!;
+    expect(runData(after, D).units.gearknight!.armor).toBe(veteran.armor + (rescue === 'forge' ? 1 : 0));
     const ignis = D.units['warlord-ignis']!;
     expect(runData(after, D).units[ignis.id]!.armor).toBe(rescue === 'forge' ? Math.max(0, ignis.armor - 4) : ignis.armor);
     expect(after.journey?.rank).toBe(rescue === 'forge' ? 1 : 0);

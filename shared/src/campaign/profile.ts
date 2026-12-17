@@ -142,8 +142,8 @@ export function parseProfile(json: string): ProfileRead {
   };
   if (raw.run === undefined || raw.run === null) return { profile, lostRun: false };
   const run = parseRun(JSON.stringify(raw.run));
-  if (run) profile.run = run;
-  return { profile, lostRun: !run };
+  // A pre-journey slot can still contain the victorious watch and Pip's exact form.
+  return { profile: run ? withRun(profile, run) : profile, lostRun: !run };
 }
 
 /**
