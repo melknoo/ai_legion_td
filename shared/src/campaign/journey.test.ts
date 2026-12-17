@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LEGION_DATA as D } from '../data/legion.ts';
 import { Game } from '../sim/game.ts';
 import { newProfile, parseProfile, withRun } from './profile.ts';
-import { enterNode, finishBattle, newRun, newWatch, nodeBattle, parseRun, reachable, type RunState } from './run.ts';
+import { chooseReward, enterNode, finishBattle, newRun, newWatch, nodeBattle, parseRun, reachable, type RunState } from './run.ts';
 
 function playNode(run: RunState) {
   const started = enterNode(run, D, reachable(run)[0]!.id);
@@ -46,10 +46,31 @@ describe('The Long Road', () => {
     }
     expect(game.winner).toBe(0);
     const after = finishBattle(started, D, { won: true, state: game.campaignState(), leaks: me.leaks });
-    expect(after.army.players[0]).toMatchObject({ workers: 1, lumber: 97, gold: 210 });
+    expect(after.army.players[0]).toMatchObject({ workers: 1, lumber: 97, gold: 210 + 15 * Math.max(0, 3 - me.leaks) });
     expect(after.army.units.filter(u => u.pip)).toHaveLength(1);
     expect(parseRun(JSON.stringify(after))).toEqual(after);
     expect(run.journey!.supplies.workers).toBe(1);
+  });
+
+  it.each(['forge', 'post'] as const)('plays the bridge mission for %s and settles its reward once', rescue => {
+    const run = newRun(D, 5, 'clockwork', { origin: { rescue } });
+    const first = playNode(run);
+    const camp = finishBattle(first.started, D, { won: true, state: first.game.campaignState(), leaks: 1 });
+    expect(camp.journey?.report).toContain('2/3 SAFE +30G');
+    const next = chooseReward(camp, D, null);
+    const { game, started } = playNode(next);
+    expect(game.campaign?.order).toBe(rescue === 'forge' ? 'siege' : undefined);
+    game.wave = 4;
+    game.players[0]!.gold = 500;
+    expect(game.apply({ type: 'build', player: 0, unit: 'rifler', col: 3, row: 3 }).ok).toBe(rescue === 'post');
+    const pip = [...game.units.values()].find(u => u.pip)!;
+    expect(game.apply({ type: 'reposition', player: 0, unitId: pip.id, col: 2, row: 4 }).ok).toBe(true);
+    const result = { won: true, state: game.campaignState(), leaks: 2 };
+    const after = finishBattle(started, D, result);
+    expect(after.journey?.rank).toBe(rescue === 'forge' ? 1 : 0);
+    expect(after.army.players[0]!.fighters.includes('brass-captain')).toBe(rescue === 'post');
+    expect(finishBattle(after, D, result)).toBe(after);
+    expect(reachable(chooseReward(after, D, null)).length).toBeGreaterThan(1);
   });
 
   it('applies veteran bonuses only to Pip, including after upgrades', () => {

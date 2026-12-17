@@ -345,7 +345,8 @@ export class Hud {
     // Slots: fighters for gold (placeable between waves, browsable during one), sends for lumber,
     // or wisps, farm and king upgrades.
     const send = s.slotMode === 'send';
-    const open = g.phase === 'build' || g.phase === 'fight';
+    const formationOnly = g.campaign?.order === 'siege' && g.wave > g.campaign.firstWave;
+    const open = !formationOnly && (g.phase === 'build' || g.phase === 'fight');
     const prophet = !!g.data.builders[me.builder]?.random;
     const sends = Object.values(g.data.mercs);
     const pages = Math.ceil(sends.length / SEND_PAGE_SIZE);
@@ -406,7 +407,7 @@ export class Hud {
       if (!id) return;
       const d = g.data.units[id]!;
       const cost = d.goldCost ?? 0;
-      const ok = build && me.gold >= cost;
+      const ok = build && g.campaign?.order !== 'ambush' && me.gold >= cost;
       const active = i === s.selectedBuild;
       // The badge backing hints whether this attack type suits the coming wave.
       const vs = creep ? g.data.damageTable[d.attack.type][creep.armorType] : 1;
@@ -764,10 +765,10 @@ export class Hud {
 
   private updateActions(unit: UnitState | undefined): void {
     this.actionTargets = [];
-    if (unit) {
+    if (unit && !(this.game.campaign?.order === 'siege' && this.game.wave > this.game.campaign.firstWave)) {
       const ups = (this.game.def(unit).upgradesTo ?? []).slice(0, ACTION_SLOTS - 1);
       for (const to of ups) this.actionTargets.push({ kind: 'upgrade', to });
-      if (!this.game.campaign || unit.fresh || (!unit.pip && unit.invested)) this.actionTargets.push({ kind: 'sell' });
+      if (this.game.campaign?.order !== 'ambush' && (!this.game.campaign || unit.fresh || (!unit.pip && unit.invested))) this.actionTargets.push({ kind: 'sell' });
     }
     const me = this.game.players[this.player]!;
     this.actions.forEach((b, i) => {
@@ -808,7 +809,7 @@ export class Hud {
     const build = g.phase === 'build';
     // Online, once you're ready the line counts who else is.
     const waiting = build && s.ready?.me ? `READY ${s.ready.ready}/${s.ready.humans}` : '';
-    const phase = build && (g.campaign?.watch || g.campaign?.manual) ? 'PLAN' : build ? waiting || `${g.arenaNext ? 'ARENA' : 'BUILD'} ${secs}s` : g.phase === 'fight' ? 'FIGHT!' : g.phase === 'arena' ? 'ARENA!' : g.campaign?.watch ? 'DONE' : g.pve ? 'NODE OVER' : 'GAME OVER';
+    const phase = build && (g.campaign?.watch || g.campaign?.manual) ? g.campaign.order === 'siege' && g.wave > g.campaign.firstWave ? 'MOVE' : 'PLAN' : build ? waiting || `${g.arenaNext ? 'ARENA' : 'BUILD'} ${secs}s` : g.phase === 'fight' ? 'FIGHT!' : g.phase === 'arena' ? 'ARENA!' : g.campaign?.watch ? 'DONE' : g.pve ? 'NODE OVER' : 'GAME OVER';
     if (this.readyButton) {
       const b = this.readyButton;
       const me = !!s.ready?.me;

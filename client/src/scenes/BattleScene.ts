@@ -268,7 +268,7 @@ export class BattleScene extends Phaser.Scene {
       : this.campaign.status === 'won'
         ? this.campaign.act > 1 ? 'VICTORY!' : 'ACT CLEARED!'
         : node?.kind === 'boss' ? 'ACT CLEARED!' : node?.kind === 'elite' ? 'ELITE DEFEATED!' : 'BATTLE WON!';
-    const reason = won ? `${me.leaks ? `${me.leaks} LEAKS` : 'NO LEAKS'}` : `YOUR KING FELL IN WAVE ${game.wave}`;
+    const reason = won ? this.campaign.journey?.report ?? `${me.leaks ? `${me.leaks} LEAKS` : 'NO LEAKS'}` : `YOUR KING FELL IN WAVE ${game.wave}`;
     const keys = TOUCH ? [] : ['', 'ENTER: CONTINUE'];
     const bottom = this.ui.showBanner([title, reason, ...keys], 0);
     this.ui.showChoices(bottom + 4, [{ label: 'CONTINUE', action: () => this.toMenu() }]);

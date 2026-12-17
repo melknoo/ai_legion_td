@@ -34,6 +34,8 @@ import {
   fighterTier,
   generateAct,
   inFinale,
+  missionAt,
+  runMods,
   kingMax,
   leaveEvent,
   leaveShop,
@@ -598,6 +600,10 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.drawMap();
     // An act opens with its scene, over the fresh map.
     if (run.status === 'map' && run.at === null && this.tellOnce(`intro-${run.act}`, actStory(run.act)?.intro, () => this.showRun())) return;
+    if (run.journey && run.status === 'reward' && run.wave === 3 && this.tellOnce('camp', [
+      { face: 'rifler', name: 'NEL / LUMBER CAMP', text: 'THE CARTS ARE IN. MY RIFLERS ARE YOURS TO TRAIN. CHOOSE A NEW FIGHTER, OR CHECK YOUR FORMATION WITH ARMY.' },
+      { face: 'runesage', name: 'BRAM / LUMBER CAMP', text: 'WISPS GATHER WOOD. OPEN THE KING TAB TO HIRE MORE, BUILD FARMS FOR YOUR TROOPS OR REINFORCE THE KING. TAKE YOUR TIME BEFORE GO.' },
+    ], () => this.showRun())) return;
     if (run.status === 'reward') this.rewardOverlay();
     else if (run.status === 'shop') this.shopOverlay();
     else if (run.status === 'rest') this.restOverlay();
@@ -802,6 +808,11 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     const next = n.kind === 'boss' || reachable(run).some((o) => o.id === n.id);
     const w = next ? nodeWaves(run, n) : null;
     const waves = w ? (w[0] === w[1] ? `WAVE ${w[0]}: ${wave(w[0])}` : `WAVES ${w[0]}-${w[1]}: ${wave(w[0])}, ${wave(w[1])}`) : `NEXT FIGHT FROM WAVE ${run.wave}`;
+    const mission = w && missionAt(run, w[0]);
+    if (mission) {
+      const suffix = n.kind === 'elite' ? ' / ' + upper(AFFIXES[n.affix ?? '']?.name ?? 'ELITE') : '';
+      return mission.title + suffix + '\n' + mission.objective + '\n' + waves;
+    }
     switch (n.kind) {
       case 'battle':
         return `BATTLE\n${waves}\nREWARD: A FIGHTER`;
@@ -848,7 +859,8 @@ export class CampaignScene extends Phaser.Scene implements HubView {
       const info = def ? `${upper(def.name)}\n${def.text}` : id;
       bindPress(img, { onClick: () => this.setInfo(info), onHover: (over) => over && this.setInfo(info) });
     });
-    this.text(x + 8, y + 152, `UNITS ${run.army.units.length}  WISPS ${me.workers}`, DIM);
+    const marker = run.journey ? 'PIP R' + (run.journey.rank + 1) : 'WISPS ' + me.workers;
+    this.text(x + 8, y + 152, `UNITS ${run.army.units.length}  ${marker}`, DIM);
     this.info = this.text(x + 8, y + 166, '');
     this.setInfo(run.status === 'map' ? (TOUCH ? 'TAP A GLOWING NODE' : 'PICK A GLOWING NODE (ARROWS, ENTER)') : '');
   }
@@ -868,6 +880,14 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.run = next;
     saveRun(next);
     if (next.status !== 'battle') return this.showRun();
+    this.beginEncounter();
+  }
+
+  private beginEncounter(): void {
+    const next = this.run!;
+    const node = currentNode(next)!;
+    const mission = missionAt(next, nodeWaves(next, node)?.[0]);
+    if (mission && this.tellOnce('mission-' + node.id, [mission.speaker], () => this.toBattle())) return;
     // The act's boss has a word first.
     if (next.watch || node.kind !== 'boss' || !this.tellOnce(`boss-${next.act}`, actStory(next.act)?.boss, () => this.toBattle())) this.toBattle();
   }
@@ -886,9 +906,9 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.window(120, 90, 240, 76, depth);
     this.text(136, 100, `${node ? NODE_NAME[node.kind] : 'BATTLE'} AHEAD`, GOLD, depth);
     this.text(136, 114, 'THE NODE STARTS OVER\nFROM ITS FIRST WAVE.', DIM, depth);
-    this.button(136, 142, 100, 'FIGHT!', () => this.toBattle(), depth);
+    this.button(136, 142, 100, 'FIGHT!', () => this.beginEncounter(), depth);
     this.button(244, 142, 100, 'MENU', () => this.toTitle(), depth);
-    this.keys.ENTER = this.keys.SPACE = () => this.toBattle();
+    this.keys.ENTER = this.keys.SPACE = () => this.beginEncounter();
     this.keys.ESC = () => this.toTitle();
   }
 
@@ -965,6 +985,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.text(56, 40, title, GOLD, depth);
     const full = reward.kind === 'draft' && run.army.players[0]!.fighters.length >= ROSTER_CAP;
     if (full) this.text(56, 52, 'ROSTER FULL: YOU WILL DROP ONE', BAD, depth);
+    else if (run.journey?.report) this.text(56, 52, run.journey.report, 0x96edc1, depth);
     // Three cards fit. Keep the page and focus when inspecting or cancelling.
     const pages = Math.ceil(reward.options.length / 3);
     const offset = Math.min(this.rewardPage, pages - 1) * 3;
@@ -1200,7 +1221,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
         sfx(this, 'click');
         this.run = next;
         saveRun(next);
-        this.toBattle();
+        this.beginEncounter();
       },
       (i) => !def.choices[i]!.can || def.choices[i]!.can!(run, D),
     );
@@ -1216,7 +1237,7 @@ export class CampaignScene extends Phaser.Scene implements HubView {
     this.window(100, 70, 280, 120, depth);
     this.keep(this.add.bitmapText(VIEW_W / 2, 92, FONT, `ACT ${run.act} CLEARED!`).setOrigin(0.5).setScale(2).setTint(0xffd060).setDepth(depth));
     const ahead = actStory(run.act + 1)?.name;
-    const lines = [`THE KING RESTED: +${Math.round(ACT_HEAL * 100)}% HP`, ahead ? `AHEAD: ${upper(ahead)}` : last ? 'ONE BATTLE IS LEFT.' : 'THE ROAD GOES ON.'];
+    const lines = [`THE KING RESTED: +${Math.round((ACT_HEAL + runMods(run).actHeal) * 100)}% HP`, ...(run.journey ? ['PIP +150 HP AND +15 DAMAGE'] : []), ahead ? `AHEAD: ${upper(ahead)}` : last ? 'ONE BATTLE IS LEFT.' : 'THE ROAD GOES ON.'];
     this.keep(this.add.bitmapText(VIEW_W / 2, 124, FONT, lines.join('\n')).setOrigin(0.5).setCenterAlign().setLineSpacing(3).setTint(DIM).setDepth(depth));
     const go = () => this.take(nextAct(run));
     this.button(VIEW_W / 2 - 60, 156, 120, last ? 'TO THE FINALE' : `TO ACT ${run.act + 1}`, go, depth + 2);

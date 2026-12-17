@@ -82,6 +82,7 @@ export interface CampaignConfig {
   manual?: boolean;
   marching?: boolean;
   pipRank?: number;
+  order?: 'siege' | 'ambush' | 'night';
   /**
    * King's guard: the most a wave's leaks may cost the king, as a share of his max HP. Once a wave
    * has cost that much, the guard cuts down every creep that reaches him (no bounty). Boss waves
@@ -378,6 +379,10 @@ export class Game implements GameView {
     if ((this.campaign?.watch || this.campaign?.marching) && (cmd.type === 'buyWorker' || cmd.type === 'upgradeFarm' || cmd.type === 'upgradeKing')) {
       return fail('unavailable until the camp');
     }
+    if (this.campaign?.order === 'siege' && this.wave > this.campaign.firstWave && cmd.type !== 'reposition' && cmd.type !== 'startWave') {
+      return fail('formation only');
+    }
+    if (this.campaign?.order === 'ambush' && (cmd.type === 'build' || cmd.type === 'sell')) return fail('no reinforcements');
     switch (cmd.type) {
       case 'reposition':
         return this.reposition(player, cmd.unitId, cmd.col, cmd.row);
@@ -464,6 +469,7 @@ export class Game implements GameView {
   }
 
   buildDurationMs(wave: number): number {
+    if (this.campaign?.order === 'night') return 20_000;
     const r = this.data.rules;
     return wave <= 1 ? r.firstBuildMs : r.buildBaseMs + Math.floor(wave / 2) * r.buildPerWaveMs;
   }

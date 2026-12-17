@@ -3,6 +3,7 @@ import { Rng } from '../sim/rng.ts';
 import type { GameData } from '../sim/types.ts';
 import { watchMap, type WatchState } from './watch.ts';
 import { depart, type Journey, type Rescue, type PipForm } from './journey.ts';
+import { completeMission, missionAt } from './missions.ts';
 import { starterOptions } from './draft.ts';
 import { eventDef, pickEvent } from './events.ts';
 import { AFFIXES, findNode, generateAct, isFight, isFinale, type ActMap, type MapNode } from './map.ts';
@@ -200,6 +201,7 @@ export function enterNode(run: RunState, base: GameData, nodeId: string): RunSta
   if (!reachable(run).some((n) => n.id === nodeId)) return run;
   const next = clone(run);
   const node = findNode(next.map, nodeId)!;
+  if (next.journey) delete next.journey.report;
   next.at = node.id;
   next.visited.push(node.id);
   next.stats.nodes++;
@@ -285,6 +287,7 @@ export function nodeBattle(run: RunState, base: GameData): NodeBattle | null {
   const [firstWave, lastWave] = waves;
   const start: CampaignStart = JSON.parse(JSON.stringify(run.army)) as CampaignStart;
   if (!run.watch) for (const p of start.players) p.income += nodeIncome(run, firstWave);
+  const mission = missionAt(run, firstWave);
   const creep = data.waves[firstWave - 1]?.creep ?? '';
   const affix = node.affix && Object.hasOwn(AFFIXES, node.affix) ? AFFIXES[node.affix]!.make(data, creep) : undefined;
   return {
@@ -296,7 +299,7 @@ export function nodeBattle(run: RunState, base: GameData): NodeBattle | null {
       lastWave,
       start,
       ...(affix ? { affix } : {}),
-      ...(run.journey ? { manual: true, pipRank: run.journey.rank, marching: firstWave === 1 } : {}),
+      ...(run.journey ? { manual: mission?.rule !== 'night', order: mission?.rule, pipRank: run.journey.rank, marching: firstWave === 1 } : {}),
       // The prologue has its barricades instead; the last battle is all or nothing.
       ...(run.watch ? { watch: { ...run.watch } } : inFinale(run) ? {} : { kingGuard: Math.max(0.1, KING_GUARD + runMods(run).guard) }),
     },
@@ -344,6 +347,8 @@ export function finishBattle(run: RunState, base: GameData, result: BattleResult
     me.workers += next.journey.supplies.workers;
     next.journey.supplies = { lumber: 0, workers: 0 };
   }
+  const mission = missionAt(run, firstWave);
+  if (mission) completeMission(next, base, mission, result.leaks ?? 0);
   if (node.prize) for (const p of next.army.players) p.gold += node.prize;
   if (next.relics.includes(PIGGY_BANK)) {
     for (const p of next.army.players) p.gold += Math.min(PIGGY_MAX, Math.floor(p.gold * PIGGY_RATE));

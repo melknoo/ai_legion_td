@@ -3,6 +3,7 @@ import { allAchievements } from './achievements.ts';
 import { allCurses } from './curses.ts';
 import { allEvents, eventDef } from './events.ts';
 import { findNode } from './map.ts';
+import { missions } from './missions.ts';
 import { pack } from './pack.ts';
 import { newProfile } from './profile.ts';
 import { allRelics } from './relics.ts';
@@ -134,7 +135,11 @@ export function contentProblems(base: GameData): string[] {
     }
   }
 
-  for (const l of allStory()) {
+  for (const m of missions()) {
+    if (!base.waves[m.wave - 1] || !fits(m.objective, { width: 19, lines: 4 })) bad('mission: ' + m.title);
+    if (m.reward?.recruit && !base.units[m.reward.recruit]) bad('mission recruit: ' + m.title);
+  }
+  for (const l of [...allStory(), ...missions().map(m => m.speaker)]) {
     loud(`story "${l.text.slice(0, 24)}"`, l.name + l.text);
     if (!base.units[l.face]) bad(`story: unknown portrait ${l.face}`);
     if (l.name.length > 30) bad(`story: name "${l.name}" longer than 30 characters`);

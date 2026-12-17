@@ -10,6 +10,7 @@ export interface Journey {
   rescue: Rescue;
   /** Ranks belong to Pip alone, even when other Coglings are promoted. */
   rank: number;
+  report?: string;
   supplies: { lumber: number; workers: number };
 }
 
@@ -54,6 +55,11 @@ export function journeyData(run: RunState, base: GameData): GameData {
     const creep = waves[i]!.creep;
     waves[i] = { creep, count, levelBonus };
     units[creep] = { ...units[creep]!, bounty: 0 };
+  }
+  // The escort is still smaller than a free expedition. Move part of the purse
+  // to the bridge instead of requiring a perfect bounty chain to survive wave 5.
+  for (const [i, count, levelBonus] of [[2, 24, 100], [3, 26, 115], [4, 30, 55], [5, 32, 45]] as const) {
+    waves[i] = { ...waves[i]!, count, levelBonus };
   }
   return { ...base, waves, units };
 }

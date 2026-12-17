@@ -3,6 +3,7 @@ import type { CurseDef } from './curses.ts';
 import type { EventDef } from './events.ts';
 import type { PackMeta } from './meta.ts';
 import type { RelicDef } from './relics.ts';
+import type { Mission } from './missions.ts';
 import type { PackStory } from './story.ts';
 
 /**
@@ -25,6 +26,7 @@ export interface CampaignPack {
   events?: EventDef[];
   /** The scenes after act 1. */
   story?: PackStory;
+  missions?: Mission[];
   /** Added to the base achievements. */
   achievements?: AchievementDef[];
   /** What renown buys between runs. Without it every builder is open and there are no talents. */
