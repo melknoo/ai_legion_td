@@ -50,7 +50,7 @@ The game saves between waves and at the rescue. Leaving a fight restarts that wa
 After the Bellbreaker, the first story expedition leaves with Clockwork, Pip's current armour, 60 gold and no workers. The other defenders stay at the gate. Save as many carts as possible in two short waves to reach the lumber camp. At the bridge, the smith needs a fixed defence budget while the captain wants you to rescue a missing patrol.
 
 - During planning, select any fighter and then an empty tile to move. Press GO when ready. Night watches are timed.
-- At a draft, **Army** or ↑ opens the formation and roster. Inspect by pointer or ← / →. Return with Enter or Esc. **More** or ↓ cycles through extra offers. Number keys select a card on the current page.
+- At a draft, **Army** or ↑ opens the formation and roster. Inspect by pointer or ← / →. Return with Enter or Esc. **More** or ↓ cycles through extra offers. Number keys select a card on the current page. **Hide** or Esc puts the offer aside to look at the map and roster (hover a face for its stats). With a full roster the swap shows both fighters and asks before one is dropped.
 - Choose **Home** on the map to return to the village. Each new facility offers a service. Pick one with **Village** or → before the next expedition. New story runs can recruit other unlocked builders.
 
 ## Controls

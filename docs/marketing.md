@@ -37,6 +37,28 @@ Stand 10.11.2026. Ziel: Playtester und Reichweite für https://legion.schleiweb.
 
 Tracking: jeder Link bekommt ein eigenes `?ref=` (wird auf `/stats` gezählt).
 
+### 0. itch.io Devlog (17.12., erst nach dem Deploy von `campaign-full` posten)
+
+Titel: **The Long Road: a story campaign, a village and a damage report**
+
+> The campaign grew up this month. Everything below is live in the free browser version.
+>
+> **The Long Road (story, act 1).** After The Last Watch, Pip and the survivor you rescued set out with the king. Get three carts out in the evacuation, reach the lumber camp, then choose at the bridge: help the smith spend his last ingot or rescue a lost patrol. Pip earns veteran ranks along the way.
+> - The village grows with the story. Each new building offers a service for your next expedition.
+> - Free Run is still there: any builder, the classic economy, a branching map with elites, shops, events, relics and curses.
+> - Three save slots, each with its own village, records and achievements.
+>
+> **Quality of life**
+> - Damage report after every wave: what each of your fighters dealt, most first. Hover a row to see that fighter on the field.
+> - Starting early costs nothing now: GO in the campaign and READY in solo and online games pay out the wood of the remaining build time at once.
+> - Drafts show each fighter's attack range. HIDE (Esc) lets you look at the map and your roster before you pick. With a full roster you see both fighters' stats and confirm before one is dropped.
+> - The intro window with How to Play only opens a game's first battle.
+> - Music (eleven tracks from the CC0 Ninja Adventure pack), game speed x1/x2/x3 (key M) and controller support in menus and battle.
+>
+> **Feedback welcome.** Which builder carried your run, where did it end, and what felt unfair? Leave a comment here or drop by the Discord: https://discord.gg/UXxjjqBTjC
+>
+> Play free in the browser, no account: https://legion.schleiweb.de/?ref=itch
+
 ### 1. itch.io Devlog (veröffentlicht 10.11.)
 
 Titel: **Roguelike campaign preview, pause menu and a feedback link**
