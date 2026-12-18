@@ -33,11 +33,16 @@ Stand 10.11.2026. Ziel: Playtester und Reichweite für https://legion.schleiweb.
 - itch.io-Devlog „The Last Watch“ veröffentlicht: https://melleeee.itch.io/legion-pixel/devlog/1867592/the-last-watch-the-campaign-now-starts-with-a-story (Story-Kapitel, Free Run, dazu alles seit dem 10.11.: READY, Prophet Shuffle, zweite Clockwork-Stufe, Beschwörungen, 7 s Leak-Weg, Aura-Anzeige).
 - itch.io-Seite: Tagline mit Story-Kampagne, Kampagne als erster Listenpunkt, Prophet Shuffle, „New in December“, READY in den Controls, Tag `singleplayer` (damit 10 von 10), drei Screenshots aus dem Kapitel (`media/clips/legion-watch-*.png`, nicht im Git).
 
+## Erledigt (18.12.)
+
+- Demo von `campaign-full` live (Deploy vom Laptop mit `deploy-on-server.sh`).
+- itch.io-Devlog „The Long Road“ veröffentlicht (Major Update, Anhänge: die drei Watch-Screenshots, die itch vorgeschlagen hat): https://melleeee.itch.io/legion-pixel/devlog/1876600/the-long-road-a-story-campaign-a-village-and-a-damage-report
+
 ## Entwürfe
 
 Tracking: jeder Link bekommt ein eigenes `?ref=` (wird auf `/stats` gezählt).
 
-### 0. itch.io Devlog (17.12., erst nach dem Deploy von `campaign-full` posten)
+### 0. itch.io Devlog (veröffentlicht 18.12.)
 
 Titel: **The Long Road: a story campaign, a village and a damage report**
 
